@@ -1,0 +1,17 @@
+name: Daily Book Due Reminders
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC (09:00 AM EAT / Addis Ababa)
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call FastAPI /cron/reminders endpoint
+        run: |
+          curl -fsS -X POST \
+            -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.BOT_BASE_URL }}/cron/reminders"

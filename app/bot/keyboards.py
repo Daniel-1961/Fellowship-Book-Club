@@ -1,0 +1,322 @@
+from __future__ import annotations
+
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
+
+from app.db.models import LoanStatus, OwnershipType, User, UserRole
+from app.services.catalog_service import BookAvailability
+
+BTN_BROWSE = "📚 Browse Books"
+BTN_SEARCH = "🔍 Search Books"
+BTN_MY_BOOKS = "📖 My Books"
+BTN_CONTRIBUTE = "🎁 Contribute a Book"
+BTN_RULES = "ℹ️ Club Rules"
+BTN_ADMIN = "🛠 Admin Panel"
+
+
+def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text=BTN_BROWSE), KeyboardButton(text=BTN_SEARCH)],
+        [KeyboardButton(text=BTN_MY_BOOKS), KeyboardButton(text=BTN_CONTRIBUTE)],
+        [KeyboardButton(text=BTN_RULES)],
+    ]
+    if is_admin:
+        rows[-1].append(KeyboardButton(text=BTN_ADMIN))
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def phone_request_kb() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📱 Share My Phone Number", request_contact=True)],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def catalog_list_kb(
+    items: list[BookAvailability],
+    lang_filter: str,
+    avail_only: bool,
+    page: int,
+    total_pages: int,
+    search_active: bool = False,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+
+    # Filter row (only when browsing catalog, not during text search)
+    if not search_active:
+        def _lbl(label: str, key: str) -> str:
+            return f"• {label}" if lang_filter == key else label
+
+        rows.append([
+            InlineKeyboardButton(
+                text=_lbl("All", "All"),
+                callback_data=f"cat:list:All:{int(avail_only)}:0",
+            ),
+            InlineKeyboardButton(
+                text=_lbl("Amharic", "Amharic"),
+                callback_data=f"cat:list:Amharic:{int(avail_only)}:0",
+            ),
+            InlineKeyboardButton(
+                text=_lbl("English", "English"),
+                callback_data=f"cat:list:English:{int(avail_only)}:0",
+            ),
+            InlineKeyboardButton(
+                text=_lbl("Bilingual", "Bilingual"),
+                callback_data=f"cat:list:Bilingual:{int(avail_only)}:0",
+            ),
+        ])
+        avail_lbl = "✅ Available Only" if avail_only else "⬜ Available Only"
+        rows.append([
+            InlineKeyboardButton(
+                text=avail_lbl,
+                callback_data=f"cat:list:{lang_filter}:{int(not avail_only)}:0",
+            )
+        ])
+
+    for item in items:
+        b = item.book
+        icon = "✅" if item.is_available else "⏳"
+        short_title = b.title_original[:32] + ("…" if len(b.title_original) > 32 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{icon} [{b.book_code}] {short_title}",
+                callback_data=f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:{page}",
+            )
+        ])
+
+    nav_row: list[InlineKeyboardButton] = []
+    prefix = "cat:spage" if search_active else f"cat:list:{lang_filter}:{int(avail_only)}"
+    if page > 0:
+        nav_row.append(
+            InlineKeyboardButton(text="⬅️ Prev", callback_data=f"{prefix}:{page - 1}")
+        )
+    if total_pages > 1:
+        nav_row.append(
+            InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop")
+        )
+    if page + 1 < total_pages:
+        nav_row.append(
+            InlineKeyboardButton(text="Next ➡️", callback_data=f"{prefix}:{page + 1}")
+        )
+    if nav_row:
+        rows.append(nav_row)
+
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def book_detail_kb(
+    book_id: int,
+    is_available: bool,
+    has_active_loan: bool,
+    on_waitlist: bool,
+    back_callback: str,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if is_available:
+        if not has_active_loan:
+            rows.append([
+                InlineKeyboardButton(
+                    text="📥 Request to Borrow",
+                    callback_data=f"loan:req:{book_id}",
+                )
+            ])
+    else:
+        wl_text = "🔕 Leave Waitlist" if on_waitlist else "🔔 Notify Me When Available"
+        rows.append([
+            InlineKeyboardButton(text=wl_text, callback_data=f"loan:wl:{book_id}")
+        ])
+
+    rows.append([InlineKeyboardButton(text="⬅️ Back to Catalog", callback_data=back_callback)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def my_loan_kb(loan_id: int, status: str, can_renew: bool) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if status in (LoanStatus.PENDING.value, LoanStatus.APPROVED.value):
+        rows.append([
+            InlineKeyboardButton(
+                text="❌ Cancel Request",
+                callback_data=f"my:cancel:{loan_id}",
+            )
+        ])
+    elif status == LoanStatus.BORROWED.value and can_renew:
+        rows.append([
+            InlineKeyboardButton(
+                text="🔄 Renew (+30 Days)",
+                callback_data=f"my:renew:{loan_id}",
+            )
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def skip_inline_kb(field: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⏭ Skip", callback_data=f"contrib:skip:{field}")],
+            [InlineKeyboardButton(text="❌ Cancel", callback_data="contrib:cancel")],
+        ]
+    )
+
+
+def contrib_language_kb(prefix: str = "contrib") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="Amharic", callback_data=f"{prefix}:lang:Amharic"),
+                InlineKeyboardButton(text="English", callback_data=f"{prefix}:lang:English"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Amharic / English", callback_data=f"{prefix}:lang:Amharic / English"
+                )
+            ],
+            [InlineKeyboardButton(text="❌ Cancel", callback_data=f"{prefix}:cancel")],
+        ]
+    )
+
+
+def contrib_ownership_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🎁 Donate Permanently",
+                    callback_data=f"contrib:own:{OwnershipType.DONATED.value}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🤝 Lend to Club Temporarily",
+                    callback_data=f"contrib:own:{OwnershipType.LENT.value}",
+                )
+            ],
+            [InlineKeyboardButton(text="❌ Cancel", callback_data="contrib:cancel")],
+        ]
+    )
+
+
+def contrib_condition_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✨ New", callback_data="contrib:cond:New"),
+                InlineKeyboardButton(text="👍 Good", callback_data="contrib:cond:Good"),
+                InlineKeyboardButton(text="📖 Fair", callback_data="contrib:cond:Fair"),
+            ],
+            [InlineKeyboardButton(text="❌ Cancel", callback_data="contrib:cancel")],
+        ]
+    )
+
+
+def contrib_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Submit Contribution", callback_data="contrib:submit"),
+                InlineKeyboardButton(text="❌ Cancel", callback_data="contrib:cancel"),
+            ]
+        ]
+    )
+
+
+def admin_panel_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="⏳ Pending Requests", callback_data="adm:pending"),
+                InlineKeyboardButton(text="📦 Ready for Pickup", callback_data="adm:pickup"),
+            ],
+            [
+                InlineKeyboardButton(text="📖 Who Has What?", callback_data="adm:borrowed"),
+                InlineKeyboardButton(text="🎁 Contributions", callback_data="adm:contribs"),
+            ],
+            [
+                InlineKeyboardButton(text="📊 Library Summary", callback_data="adm:summary"),
+                InlineKeyboardButton(text="📥 Export Excel", callback_data="adm:export"),
+            ],
+            [
+                InlineKeyboardButton(text="➕ Add Book Directly", callback_data="adm:addbook"),
+                InlineKeyboardButton(text="👥 Members & Admins", callback_data="adm:members:0"),
+            ],
+        ]
+    )
+
+
+def admin_loan_action_kb(loan_id: int, status: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if status == LoanStatus.PENDING.value:
+        rows.append([
+            InlineKeyboardButton(text="✅ Approve", callback_data=f"adm:lapp:{loan_id}"),
+            InlineKeyboardButton(text="❌ Decline", callback_data=f"adm:ldec:{loan_id}"),
+        ])
+    elif status == LoanStatus.APPROVED.value:
+        rows.append([
+            InlineKeyboardButton(text="📦 Mark Picked Up", callback_data=f"adm:lpick:{loan_id}"),
+        ])
+    elif status == LoanStatus.BORROWED.value:
+        rows.append([
+            InlineKeyboardButton(text="✅ Mark Returned", callback_data=f"adm:lret:{loan_id}"),
+            InlineKeyboardButton(text="⏰ Send Reminder", callback_data=f"adm:lrem:{loan_id}"),
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_contrib_action_kb(contrib_id: int, status: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if status == "pending":
+        rows.append([
+            InlineKeyboardButton(text="✅ Approve", callback_data=f"adm:capp:{contrib_id}"),
+            InlineKeyboardButton(
+                text="📥 Received & Add", callback_data=f"adm:crecv:{contrib_id}"
+            ),
+        ])
+        rows.append([
+            InlineKeyboardButton(text="❌ Decline", callback_data=f"adm:cdec:{contrib_id}"),
+        ])
+    elif status == "approved":
+        rows.append([
+            InlineKeyboardButton(
+                text="📥 Mark Physically Received & Add to Catalog",
+                callback_data=f"adm:crecv:{contrib_id}",
+            )
+        ])
+        rows.append([
+            InlineKeyboardButton(text="❌ Decline", callback_data=f"adm:cdec:{contrib_id}"),
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_members_kb(
+    members: list[User], page: int, total_pages: int
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for member in members:
+        if member.role == UserRole.ADMIN.value:
+            btn_text = f"🛡 {member.full_name} (Admin → Demote)"
+            target_role = UserRole.MEMBER.value
+        else:
+            btn_text = f"👤 {member.full_name} (Member → Make Admin)"
+            target_role = UserRole.ADMIN.value
+        rows.append([
+            InlineKeyboardButton(
+                text=btn_text,
+                callback_data=f"adm:role:{member.id}:{target_role}:{page}",
+            )
+        ])
+
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="⬅️ Prev", callback_data=f"adm:members:{page - 1}"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton(text="Next ➡️", callback_data=f"adm:members:{page + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="⬅️ Admin Menu", callback_data="adm:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
