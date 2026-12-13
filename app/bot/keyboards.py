@@ -82,11 +82,10 @@ def catalog_list_kb(
 
     for item in items:
         b = item.book
-        icon = "✅" if item.is_available else "⏳"
-        short_title = b.title_original[:32] + ("…" if len(b.title_original) > 32 else "")
+        short_title = b.title_original[:48] + ("…" if len(b.title_original) > 48 else "")
         rows.append([
             InlineKeyboardButton(
-                text=f"{icon} [{b.book_code}] {short_title}",
+                text=short_title,
                 callback_data=f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:{page}",
             )
         ])
