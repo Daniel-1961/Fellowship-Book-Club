@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -12,6 +12,46 @@ from app.db.models import (
     LoanStatus,
     OwnershipType,
 )
+
+CATEGORY_BUCKETS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("biblical", "📖 Biblical & Doctrine", ("biblical", "christology", "apologetics", "theology", "doctrine")),
+    ("christian", "🙏 Christian Growth & Worship", ("christian growth", "discipleship", "christian living", "christian reflection", "worship", "prayer")),
+    ("leadership", "🧭 Leadership & Growth", ("leadership", "personal development", "personal growth", "strategy", "authority")),
+    ("psychology", "🧠 Psychology & Philosophy", ("psychology", "philosophy")),
+    ("history", "🏛 History & Social", ("history", "social commentary")),
+    ("literature", "✍️ Literature & Poetry", ("literature", "fiction", "poetry", "drama")),
+]
+CATEGORY_MAP: dict[str, tuple[str, tuple[str, ...]]] = {
+    key: (label, kws) for key, label, kws in CATEGORY_BUCKETS
+}
+
+
+def get_category_label(cat_key: str) -> str:
+    if cat_key == "all":
+        return "All Categories"
+    if cat_key == "other":
+        return "📦 Other"
+    entry = CATEGORY_MAP.get(cat_key)
+    return entry[0] if entry else cat_key
+
+
+def classify_category(category_text: str) -> str:
+    lower = (category_text or "").lower()
+    for key, _, kws in CATEGORY_BUCKETS:
+        if any(kw in lower for kw in kws):
+            return key
+    return "other"
+
+
+def _category_clause(category_filter: str):
+    if category_filter == "other":
+        all_kws = [kw for _, _, kws in CATEGORY_BUCKETS for kw in kws]
+        return and_(*[~Book.category.ilike(f"%{kw}%") for kw in all_kws])
+    entry = CATEGORY_MAP.get(category_filter)
+    if entry:
+        _, kws = entry
+        return or_(*[Book.category.ilike(f"%{kw}%") for kw in kws])
+    return None
 
 
 @dataclass(slots=True)
@@ -56,6 +96,7 @@ async def list_books(
     session: AsyncSession,
     language_filter: str | None = None,
     available_only: bool = False,
+    category_filter: str | None = None,
     search: str | None = None,
     offset: int = 0,
     limit: int = 8,
@@ -87,6 +128,11 @@ async def list_books(
     if available_only:
         stmt = stmt.where(Book.total_copies > occupied_col)
 
+    if category_filter and category_filter != "all":
+        clause = _category_clause(category_filter)
+        if clause is not None:
+            stmt = stmt.where(clause)
+
     if search and search.strip():
         term = f"%{search.strip()}%"
         stmt = stmt.where(
@@ -107,6 +153,23 @@ async def list_books(
     )
     items = [BookAvailability(book=row[0], occupied_copies=int(row[1])) for row in rows.all()]
     return items, total
+
+
+async def get_category_counts(session: AsyncSession) -> list[tuple[str, str, int]]:
+    """Return (cat_key, label, count) for each non-empty category bucket."""
+    result = await session.execute(
+        select(Book.category).where(Book.is_active.is_(True))
+    )
+    counts: dict[str, int] = {key: 0 for key, _, _ in CATEGORY_BUCKETS}
+    counts["other"] = 0
+    for cat_text in result.scalars():
+        bucket = classify_category(cat_text)
+        counts[bucket] = counts.get(bucket, 0) + 1
+
+    output = [(key, label, counts[key]) for key, label, _ in CATEGORY_BUCKETS if counts[key] > 0]
+    if counts["other"] > 0:
+        output.append(("other", "📦 Other", counts["other"]))
+    return output
 
 
 async def get_book_with_availability(

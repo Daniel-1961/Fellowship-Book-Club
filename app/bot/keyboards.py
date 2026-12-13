@@ -8,9 +8,10 @@ from aiogram.types import (
 )
 
 from app.db.models import LoanStatus, OwnershipType, User, UserRole
-from app.services.catalog_service import BookAvailability
+from app.services.catalog_service import BookAvailability, get_category_label
 
 BTN_BROWSE = "📚 Browse Books"
+BTN_BROWSE_CAT = "🗂 Browse by Category"
 BTN_SEARCH = "🔍 Search Books"
 BTN_MY_BOOKS = "📖 My Books"
 BTN_CONTRIBUTE = "🎁 Contribute a Book"
@@ -20,12 +21,12 @@ BTN_ADMIN = "🛠 Admin Panel"
 
 def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
-        [KeyboardButton(text=BTN_BROWSE), KeyboardButton(text=BTN_SEARCH)],
-        [KeyboardButton(text=BTN_MY_BOOKS), KeyboardButton(text=BTN_CONTRIBUTE)],
-        [KeyboardButton(text=BTN_RULES)],
+        [KeyboardButton(text=BTN_BROWSE), KeyboardButton(text=BTN_BROWSE_CAT)],
+        [KeyboardButton(text=BTN_SEARCH), KeyboardButton(text=BTN_MY_BOOKS)],
+        [KeyboardButton(text=BTN_CONTRIBUTE), KeyboardButton(text=BTN_RULES)],
     ]
     if is_admin:
-        rows[-1].append(KeyboardButton(text=BTN_ADMIN))
+        rows.append([KeyboardButton(text=BTN_ADMIN)])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
@@ -43,6 +44,7 @@ def catalog_list_kb(
     items: list[BookAvailability],
     lang_filter: str,
     avail_only: bool,
+    cat_filter: str,
     page: int,
     total_pages: int,
     search_active: bool = False,
@@ -57,27 +59,36 @@ def catalog_list_kb(
         rows.append([
             InlineKeyboardButton(
                 text=_lbl("All", "All"),
-                callback_data=f"cat:list:All:{int(avail_only)}:0",
+                callback_data=f"cat:list:All:{int(avail_only)}:{cat_filter}:0",
             ),
             InlineKeyboardButton(
                 text=_lbl("Amharic", "Amharic"),
-                callback_data=f"cat:list:Amharic:{int(avail_only)}:0",
+                callback_data=f"cat:list:Amharic:{int(avail_only)}:{cat_filter}:0",
             ),
             InlineKeyboardButton(
                 text=_lbl("English", "English"),
-                callback_data=f"cat:list:English:{int(avail_only)}:0",
+                callback_data=f"cat:list:English:{int(avail_only)}:{cat_filter}:0",
             ),
             InlineKeyboardButton(
                 text=_lbl("Bilingual", "Bilingual"),
-                callback_data=f"cat:list:Bilingual:{int(avail_only)}:0",
+                callback_data=f"cat:list:Bilingual:{int(avail_only)}:{cat_filter}:0",
             ),
         ])
         avail_lbl = "✅ Available Only" if avail_only else "⬜ Available Only"
+        cat_btn_lbl = (
+            "🗂 Browse by Category"
+            if cat_filter == "all"
+            else f"🗂 {get_category_label(cat_filter)}"
+        )
         rows.append([
             InlineKeyboardButton(
                 text=avail_lbl,
-                callback_data=f"cat:list:{lang_filter}:{int(not avail_only)}:0",
-            )
+                callback_data=f"cat:list:{lang_filter}:{int(not avail_only)}:{cat_filter}:0",
+            ),
+            InlineKeyboardButton(
+                text=cat_btn_lbl,
+                callback_data=f"cat:cats:{lang_filter}:{int(avail_only)}",
+            ),
         ])
 
     for item in items:
@@ -86,12 +97,16 @@ def catalog_list_kb(
         rows.append([
             InlineKeyboardButton(
                 text=short_title,
-                callback_data=f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:{page}",
+                callback_data=f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:{cat_filter}:{page}",
             )
         ])
 
     nav_row: list[InlineKeyboardButton] = []
-    prefix = "cat:spage" if search_active else f"cat:list:{lang_filter}:{int(avail_only)}"
+    prefix = (
+        "cat:spage"
+        if search_active
+        else f"cat:list:{lang_filter}:{int(avail_only)}:{cat_filter}"
+    )
     if page > 0:
         nav_row.append(
             InlineKeyboardButton(text="⬅️ Prev", callback_data=f"{prefix}:{page - 1}")
@@ -107,6 +122,29 @@ def catalog_list_kb(
     if nav_row:
         rows.append(nav_row)
 
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def category_picker_kb(
+    categories: list[tuple[str, str, int]],
+    lang_filter: str,
+    avail_only: bool,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text="📚 All Categories",
+                callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:all:0",
+            )
+        ]
+    ]
+    for cat_key, label, count in categories:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{label} ({count})",
+                callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:{cat_key}:0",
+            )
+        ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

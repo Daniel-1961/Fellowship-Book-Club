@@ -9,16 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards import (
     BTN_BROWSE,
+    BTN_BROWSE_CAT,
     BTN_SEARCH,
     admin_loan_action_kb,
     book_detail_kb,
     catalog_list_kb,
+    category_picker_kb,
     main_menu_kb,
 )
 from app.bot.states import SearchState
 from app.bot.utils import format_book_card, format_loan_admin_card, h, notify_admins
 from app.config import Settings
-from app.services.catalog_service import get_book_with_availability, list_books
+from app.services.catalog_service import (
+    get_book_with_availability,
+    get_category_counts,
+    get_category_label,
+    list_books,
+)
 from app.services.loan_service import (
     create_borrow_request,
     get_user_active_loan,
@@ -36,6 +43,7 @@ async def _render_catalog_page(
     session: AsyncSession,
     lang_filter: str,
     avail_only: bool,
+    cat_filter: str,
     page: int,
     search: str | None = None,
 ):
@@ -44,6 +52,7 @@ async def _render_catalog_page(
         session=session,
         language_filter=None if lang_filter == "All" else lang_filter,
         available_only=avail_only,
+        category_filter=cat_filter,
         search=search,
         offset=offset,
         limit=PAGE_SIZE,
@@ -54,8 +63,12 @@ async def _render_catalog_page(
     if search:
         header = f"🔍 <b>Search results for:</b> <code>{h(search)}</code> ({total} found)"
     else:
-        avail_tag = " • Available Only" if avail_only else ""
-        header = f"📚 <b>Book Catalog</b> ({h(lang_filter)}{avail_tag} — {total} books)"
+        tags = [h(lang_filter)]
+        if cat_filter != "all":
+            tags.append(h(get_category_label(cat_filter)))
+        if avail_only:
+            tags.append("Available Only")
+        header = f"📚 <b>Book Catalog</b> ({' • '.join(tags)} — {total} books)"
 
     if not items:
         text = f"{header}\n\nNo matching books found."
@@ -66,6 +79,7 @@ async def _render_catalog_page(
         items=items,
         lang_filter=lang_filter,
         avail_only=avail_only,
+        cat_filter=cat_filter,
         page=page,
         total_pages=total_pages,
         search_active=bool(search),
@@ -86,8 +100,29 @@ async def browse_books(
         await message.answer("Please run /start to register first.")
         return
 
-    text, kb = await _render_catalog_page(session, "All", False, 0)
+    text, kb = await _render_catalog_page(session, "All", False, "all", 0)
     await message.answer(text, parse_mode="HTML", reply_markup=kb)
+
+
+@router.message(F.text == BTN_BROWSE_CAT)
+async def browse_by_category(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    await state.clear()
+    tg_user = message.from_user
+    if tg_user is None:
+        return
+    user = await get_user_by_telegram_id(session, tg_user.id)
+    if user is None:
+        await message.answer("Please run /start to register first.")
+        return
+
+    categories = await get_category_counts(session)
+    await message.answer(
+        "🗂 <b>Browse by Category</b>\nChoose a category below:",
+        parse_mode="HTML",
+        reply_markup=category_picker_kb(categories, "All", False),
+    )
 
 
 @router.message(F.text == BTN_SEARCH)
@@ -122,12 +157,29 @@ async def handle_search_query(
 
     await state.update_data(search_query=query)
     await state.set_state(None)
-    text, kb = await _render_catalog_page(session, "All", False, 0, search=query)
+    text, kb = await _render_catalog_page(session, "All", False, "all", 0, search=query)
     await message.answer(text, parse_mode="HTML", reply_markup=kb)
 
 
 @router.callback_query(F.data == "noop")
 async def noop_callback(callback: CallbackQuery) -> None:
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("cat:cats:"))
+async def open_category_picker(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    parts = callback.data.split(":")
+    lang_filter = parts[2]
+    avail_only = bool(int(parts[3]))
+    categories = await get_category_counts(session)
+    if callback.message:
+        await callback.message.edit_text(
+            "🗂 <b>Browse by Category</b>\nChoose a category below:",
+            parse_mode="HTML",
+            reply_markup=category_picker_kb(categories, lang_filter, avail_only),
+        )
     await callback.answer()
 
 
@@ -138,9 +190,10 @@ async def paginate_catalog(
     parts = callback.data.split(":")
     lang_filter = parts[2]
     avail_only = bool(int(parts[3]))
-    page = int(parts[4])
+    cat_filter = parts[4]
+    page = int(parts[5])
 
-    text, kb = await _render_catalog_page(session, lang_filter, avail_only, page)
+    text, kb = await _render_catalog_page(session, lang_filter, avail_only, cat_filter, page)
     if callback.message:
         if callback.message.photo:
             await callback.message.delete()
@@ -157,7 +210,7 @@ async def paginate_search(
     page = int(callback.data.split(":")[2])
     data = await state.get_data()
     query = data.get("search_query", "")
-    text, kb = await _render_catalog_page(session, "All", False, page, search=query)
+    text, kb = await _render_catalog_page(session, "All", False, "all", page, search=query)
     if callback.message:
         if callback.message.photo:
             await callback.message.delete()
@@ -181,7 +234,8 @@ async def view_book_detail(
     book_id = int(parts[2])
     lang_filter = parts[3]
     avail_only = parts[4]
-    page = parts[5]
+    cat_filter = parts[5]
+    page = parts[6]
 
     avail = await get_book_with_availability(session, book_id)
     if avail is None:
@@ -204,7 +258,7 @@ async def view_book_detail(
         is_available=avail.is_available,
         has_active_loan=active_loan is not None,
         on_waitlist=on_wl,
-        back_callback=f"cat:list:{lang_filter}:{avail_only}:{page}",
+        back_callback=f"cat:list:{lang_filter}:{avail_only}:{cat_filter}:{page}",
     )
 
     if callback.message:
@@ -285,6 +339,6 @@ async def handle_waitlist(
             is_available=avail.is_available,
             has_active_loan=active_loan is not None,
             on_waitlist=added,
-            back_callback="cat:list:All:0:0",
+            back_callback="cat:list:All:0:all:0",
         )
         await callback.message.edit_reply_markup(reply_markup=kb)
