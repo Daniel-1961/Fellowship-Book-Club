@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
+    ACTIVE_LOAN_STATUSES,
     RESERVED_OR_BORROWED_STATUSES,
     Book,
     Loan,
@@ -444,3 +445,59 @@ async def update_book_copies(
     await session.commit()
     await session.refresh(book)
     return True, f"Updated {book.book_code} copies to {book.total_copies}.", book
+
+
+EDITABLE_BOOK_FIELDS: dict[str, str] = {
+    "title_original": "Title (Original)",
+    "title_english": "Title (English / Transliteration)",
+    "author": "Author",
+    "category": "Category / Genre",
+    "language": "Language",
+    "edition_notes": "Edition / Notes",
+    "cover_file_id": "Cover Photo",
+}
+
+
+async def update_book_field(
+    session: AsyncSession, book_id: int, field_name: str, value: str | None
+) -> tuple[bool, str, Book | None]:
+    if field_name not in EDITABLE_BOOK_FIELDS:
+        return False, "Unsupported field.", None
+
+    book = await session.get(Book, book_id)
+    if book is None or not book.is_active:
+        return False, "Book not found.", None
+
+    if field_name == "cover_file_id":
+        book.cover_file_id = value
+    else:
+        cleaned = (value or "").strip()
+        if field_name in {"title_original", "author", "category", "language"} and not cleaned:
+            return False, f"{EDITABLE_BOOK_FIELDS[field_name]} cannot be empty.", book
+        setattr(book, field_name, cleaned)
+
+    await session.commit()
+    await session.refresh(book)
+    return True, f"Updated {EDITABLE_BOOK_FIELDS[field_name]} for {book.book_code}.", book
+
+
+async def retire_book(session: AsyncSession, book_id: int) -> tuple[bool, str]:
+    book = await session.get(Book, book_id)
+    if book is None or not book.is_active:
+        return False, "Book not found."
+
+    active_count = (
+        await session.scalar(
+            select(func.count(Loan.id)).where(
+                Loan.book_id == book_id,
+                Loan.status.in_(ACTIVE_LOAN_STATUSES),
+            )
+        )
+        or 0
+    )
+    if active_count > 0:
+        return False, "Cannot remove a book that has pending, approved, or borrowed loans."
+
+    book.is_active = False
+    await session.commit()
+    return True, f"Removed {book.book_code} ({book.title_original}) from the catalog."

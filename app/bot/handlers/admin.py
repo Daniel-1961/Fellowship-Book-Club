@@ -11,13 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bot.keyboards import (
     BTN_ADMIN,
     admin_contrib_action_kb,
+    admin_edit_book_detail_kb,
+    admin_edit_book_list_kb,
+    admin_edit_lang_kb,
     admin_loan_action_kb,
     admin_members_kb,
     admin_panel_kb,
+    admin_retire_confirm_kb,
     contrib_language_kb,
 )
 from app.bot.states import AdminState
 from app.bot.utils import (
+    format_book_card,
     format_contribution_card,
     format_loan_admin_card,
     h,
@@ -25,7 +30,16 @@ from app.bot.utils import (
 )
 from app.config import Settings
 from app.db.models import LoanStatus, OwnershipType, User, UserRole
-from app.services.catalog_service import create_book, get_inventory_summary
+from app.services.catalog_service import (
+    EDITABLE_BOOK_FIELDS,
+    create_book,
+    get_book_with_availability,
+    get_inventory_summary,
+    list_books,
+    retire_book,
+    update_book_copies,
+    update_book_field,
+)
 from app.services.contribution_service import (
     approve_contribution,
     decline_contribution,
@@ -736,3 +750,324 @@ async def add_book_copies(
         f"🏷 Please label the front cover with <b>{h(book.book_code)}</b>.",
         parse_mode="HTML",
     )
+
+
+# --- Admin Edit Existing Book ---
+
+
+async def _render_edit_book_screen(
+    session: AsyncSession, book_id: int, page: int
+) -> tuple[str, object] | None:
+    avail = await get_book_with_availability(session, book_id)
+    if avail is None:
+        return None
+    text = (
+        "✏️ <b>Edit Book</b>\n\n"
+        + format_book_card(avail)
+        + "\n\nTap any field below to update it:"
+    )
+    return text, admin_edit_book_detail_kb(book_id, page)
+
+
+@router.callback_query(F.data.startswith("adm:editlist:"))
+async def cb_edit_book_list(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    await state.clear()
+    page = int(callback.data.split(":")[2])
+    page_size = 8
+    items, total = await list_books(session, offset=max(0, page) * page_size, limit=page_size)
+    total_pages = max(1, math.ceil(total / page_size))
+    page = min(page, total_pages - 1)
+
+    text = f"✏️ <b>Edit Existing Book</b> ({total} books)\nSelect a book or tap Search:"
+    kb = admin_edit_book_list_kb(items, page, total_pages)
+    if callback.message:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "adm:editsrc")
+async def cb_edit_book_search_prompt(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    await state.set_state(AdminState.edit_book_search)
+    await callback.answer()
+    if callback.message:
+        await callback.message.answer(
+            "🔍 Enter <b>Book ID</b> (e.g. <code>BK-014</code>), <b>title</b>, or <b>author</b> to edit\n"
+            "<i>(Send /cancel to abort)</i>:",
+            parse_mode="HTML",
+        )
+
+
+@router.message(AdminState.edit_book_search)
+async def handle_edit_book_search(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_msg(message, session) is None:
+        await state.clear()
+        return
+    query = (message.text or "").strip()
+    if not query:
+        await message.answer("Please type a search term or /cancel:")
+        return
+    await state.clear()
+    items, total = await list_books(session, search=query, offset=0, limit=12)
+    if not items:
+        await message.answer(
+            f"No books matched <code>{h(query)}</code>.",
+            parse_mode="HTML",
+            reply_markup=admin_edit_book_list_kb([], 0, 1, search_active=True),
+        )
+        return
+    await message.answer(
+        f"🔍 <b>Matches for</b> <code>{h(query)}</code> ({total}):",
+        parse_mode="HTML",
+        reply_markup=admin_edit_book_list_kb(items, 0, 1, search_active=True),
+    )
+
+
+@router.callback_query(F.data.startswith("adm:edit:"))
+async def cb_edit_book_detail(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    await state.clear()
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    page = int(parts[3])
+
+    rendered = await _render_edit_book_screen(session, book_id, page)
+    if rendered is None:
+        await callback.answer("Book not found.", show_alert=True)
+        return
+    text, kb = rendered
+    if callback.message:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm:ecopy:"))
+async def cb_edit_book_copies(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    delta = int(parts[3])
+    page = int(parts[4])
+
+    ok, msg, _ = await update_book_copies(session, book_id, delta)
+    await callback.answer(msg, show_alert=not ok)
+    if ok and callback.message:
+        rendered = await _render_edit_book_screen(session, book_id, page)
+        if rendered:
+            text, kb = rendered
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith("adm:ef:"))
+async def cb_edit_book_field_prompt(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    field_name = parts[3]
+    page = int(parts[4])
+
+    avail = await get_book_with_availability(session, book_id)
+    if avail is None or field_name not in EDITABLE_BOOK_FIELDS:
+        await callback.answer("Book or field not found.", show_alert=True)
+        return
+
+    book = avail.book
+    if field_name == "language":
+        if callback.message:
+            await callback.message.edit_text(
+                f"🌐 Select new <b>Language</b> for <b>[{h(book.book_code)}]</b> "
+                f"(current: <code>{h(book.language)}</code>):",
+                parse_mode="HTML",
+                reply_markup=admin_edit_lang_kb(book_id, page),
+            )
+        await callback.answer()
+        return
+
+    if field_name == "cover_file_id":
+        await state.set_state(AdminState.edit_book_photo)
+        await state.update_data(edit_book_id=book_id, edit_page=page)
+        await callback.answer()
+        if callback.message:
+            await callback.message.answer(
+                f"🖼 Send the new <b>cover photo</b> for <b>[{h(book.book_code)}] {h(book.title_original)}</b>\n"
+                "<i>(Send <code>-</code> to remove the current cover photo, or /cancel to abort)</i>:",
+                parse_mode="HTML",
+            )
+        return
+
+    current_val = getattr(book, field_name, "") or "—"
+    label = EDITABLE_BOOK_FIELDS[field_name]
+    optional_hint = (
+        "\n<i>(Send <code>-</code> to clear this field, or /cancel to abort)</i>"
+        if field_name in {"title_english", "edition_notes"}
+        else "\n<i>(Send /cancel to abort)</i>"
+    )
+    await state.set_state(AdminState.edit_book_value)
+    await state.update_data(edit_book_id=book_id, edit_field=field_name, edit_page=page)
+    await callback.answer()
+    if callback.message:
+        await callback.message.answer(
+            f"✏️ Editing <b>{h(label)}</b> for <b>[{h(book.book_code)}]</b>\n"
+            f"Current value: <code>{h(current_val)}</code>\n\n"
+            f"Enter the new value:{optional_hint}",
+            parse_mode="HTML",
+        )
+
+
+@router.callback_query(F.data.startswith("adm:elang:"))
+async def cb_edit_book_language(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    new_lang = parts[3]
+    page = int(parts[4])
+
+    ok, msg, _ = await update_book_field(session, book_id, "language", new_lang)
+    await callback.answer(msg, show_alert=not ok)
+    if ok and callback.message:
+        rendered = await _render_edit_book_screen(session, book_id, page)
+        if rendered:
+            text, kb = rendered
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+@router.message(AdminState.edit_book_value)
+async def handle_edit_book_value(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_msg(message, session) is None:
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    book_id = int(data["edit_book_id"])
+    field_name = str(data["edit_field"])
+    page = int(data.get("edit_page", 0))
+
+    raw = (message.text or "").strip()
+    value = "" if (raw == "-" and field_name in {"title_english", "edition_notes"}) else raw
+
+    ok, msg, _ = await update_book_field(session, book_id, field_name, value)
+    if not ok:
+        await message.answer(f"⚠️ {h(msg)} Please try again (or /cancel):", parse_mode="HTML")
+        return
+
+    await state.clear()
+    rendered = await _render_edit_book_screen(session, book_id, page)
+    if rendered:
+        text, kb = rendered
+        await message.answer(f"✅ {h(msg)}\n\n{text}", parse_mode="HTML", reply_markup=kb)
+    else:
+        await message.answer(f"✅ {h(msg)}", parse_mode="HTML")
+
+
+@router.message(AdminState.edit_book_photo, F.photo)
+async def handle_edit_book_photo(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_msg(message, session) is None:
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    book_id = int(data["edit_book_id"])
+    page = int(data.get("edit_page", 0))
+    file_id = message.photo[-1].file_id
+
+    ok, msg, _ = await update_book_field(session, book_id, "cover_file_id", file_id)
+    await state.clear()
+    rendered = await _render_edit_book_screen(session, book_id, page)
+    if ok and rendered:
+        text, kb = rendered
+        await message.answer(f"✅ {h(msg)}\n\n{text}", parse_mode="HTML", reply_markup=kb)
+    else:
+        await message.answer(msg)
+
+
+@router.message(AdminState.edit_book_photo)
+async def handle_edit_book_photo_text(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    if await _require_admin_msg(message, session) is None:
+        await state.clear()
+        return
+    if (message.text or "").strip() != "-":
+        await message.answer("Please send a photo, <code>-</code> to remove the cover, or /cancel:", parse_mode="HTML")
+        return
+
+    data = await state.get_data()
+    book_id = int(data["edit_book_id"])
+    page = int(data.get("edit_page", 0))
+    ok, msg, _ = await update_book_field(session, book_id, "cover_file_id", None)
+    await state.clear()
+    rendered = await _render_edit_book_screen(session, book_id, page)
+    if ok and rendered:
+        text, kb = rendered
+        await message.answer(f"✅ Cover photo removed.\n\n{text}", parse_mode="HTML", reply_markup=kb)
+    else:
+        await message.answer(msg)
+
+
+@router.callback_query(F.data.startswith("adm:eret:"))
+async def cb_retire_book_prompt(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    page = int(parts[3])
+    avail = await get_book_with_availability(session, book_id)
+    if avail is None:
+        await callback.answer("Book not found.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.edit_text(
+            f"🗑 Are you sure you want to remove <b>[{h(avail.book.book_code)}] {h(avail.book.title_original)}</b> from the active catalog?",
+            parse_mode="HTML",
+            reply_markup=admin_retire_confirm_kb(book_id, page),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm:eretok:"))
+async def cb_retire_book_confirm(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    if await _require_admin_cb(callback, session) is None:
+        return
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    page = int(parts[3])
+    ok, msg = await retire_book(session, book_id)
+    await callback.answer(msg, show_alert=True)
+    if ok and callback.message:
+        items, total = await list_books(session, offset=max(0, page) * 8, limit=8)
+        total_pages = max(1, math.ceil(total / 8))
+        page = min(page, total_pages - 1)
+        await callback.message.edit_text(
+            f"✏️ <b>Edit Existing Book</b> ({total} books)\nSelect a book or tap Search:",
+            parse_mode="HTML",
+            reply_markup=admin_edit_book_list_kb(items, page, total_pages),
+        )

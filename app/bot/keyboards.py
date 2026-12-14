@@ -394,9 +394,154 @@ def admin_panel_kb() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="📥 Export Excel", callback_data="adm:export"),
             ],
             [
-                InlineKeyboardButton(text="➕ Add Book Directly", callback_data="adm:addbook"),
+                InlineKeyboardButton(text="➕ Add Book", callback_data="adm:addbook"),
+                InlineKeyboardButton(text="✏️ Edit Book", callback_data="adm:editlist:0"),
+            ],
+            [
                 InlineKeyboardButton(text="👥 Members & Admins", callback_data="adm:members:0"),
             ],
+        ]
+    )
+
+
+def admin_edit_book_list_kb(
+    items: list[BookAvailability],
+    page: int,
+    total_pages: int,
+    search_active: bool = False,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text="🔍 Search Book to Edit", callback_data="adm:editsrc")]
+    ]
+    for item in items:
+        b = item.book
+        short = b.title_original[:34] + ("…" if len(b.title_original) > 34 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=f"[{b.book_code}] {short}",
+                callback_data=f"adm:edit:{b.id}:{page}",
+            )
+        ])
+
+    if not search_active:
+        nav: list[InlineKeyboardButton] = []
+        if page > 0:
+            nav.append(
+                InlineKeyboardButton(text="⬅️ Prev", callback_data=f"adm:editlist:{page - 1}")
+            )
+        if total_pages > 1:
+            nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+        if page + 1 < total_pages:
+            nav.append(
+                InlineKeyboardButton(text="Next ➡️", callback_data=f"adm:editlist:{page + 1}")
+            )
+        if nav:
+            rows.append(nav)
+    else:
+        rows.append([
+            InlineKeyboardButton(text="📋 Show All Books", callback_data="adm:editlist:0")
+        ])
+
+    rows.append([InlineKeyboardButton(text="⬅️ Admin Menu", callback_data="adm:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_edit_book_detail_kb(book_id: int, page: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✍️ Edit Author",
+                    callback_data=f"adm:ef:{book_id}:author:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="🏷 Edit Category",
+                    callback_data=f"adm:ef:{book_id}:category:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📘 Title (Original)",
+                    callback_data=f"adm:ef:{book_id}:title_original:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="🔤 Title (English)",
+                    callback_data=f"adm:ef:{book_id}:title_english:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🌐 Language",
+                    callback_data=f"adm:ef:{book_id}:language:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="📝 Edition / Notes",
+                    callback_data=f"adm:ef:{book_id}:edition_notes:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="➖ Copy (-1)",
+                    callback_data=f"adm:ecopy:{book_id}:-1:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="➕ Copy (+1)",
+                    callback_data=f"adm:ecopy:{book_id}:1:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🖼 Cover Photo",
+                    callback_data=f"adm:ef:{book_id}:cover_file_id:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="🗑 Remove Book",
+                    callback_data=f"adm:eret:{book_id}:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(text="⬅️ Book List", callback_data=f"adm:editlist:{page}"),
+                InlineKeyboardButton(text="⬅️ Admin Menu", callback_data="adm:menu"),
+            ],
+        ]
+    )
+
+
+def admin_edit_lang_kb(book_id: int, page: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Amharic", callback_data=f"adm:elang:{book_id}:Amharic:{page}"
+                ),
+                InlineKeyboardButton(
+                    text="English", callback_data=f"adm:elang:{book_id}:English:{page}"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Amharic / English",
+                    callback_data=f"adm:elang:{book_id}:Amharic / English:{page}",
+                )
+            ],
+            [InlineKeyboardButton(text="⬅️ Back", callback_data=f"adm:edit:{book_id}:{page}")],
+        ]
+    )
+
+
+def admin_retire_confirm_kb(book_id: int, page: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Yes, Remove Book",
+                    callback_data=f"adm:eretok:{book_id}:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="❌ Cancel",
+                    callback_data=f"adm:edit:{book_id}:{page}",
+                ),
+            ]
         ]
     )
 

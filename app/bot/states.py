@@ -35,3 +35,6 @@ class AdminState(StatesGroup):
     add_category = State()
     add_edition_notes = State()
     add_copies = State()
+    edit_book_search = State()
+    edit_book_value = State()
+    edit_book_photo = State()
