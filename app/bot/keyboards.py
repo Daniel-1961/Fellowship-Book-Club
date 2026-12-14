@@ -12,6 +12,7 @@ from app.services.catalog_service import BookAvailability, get_category_label
 
 BTN_BROWSE = "📚 Browse Books"
 BTN_BROWSE_CAT = "🗂 Browse by Category"
+BTN_BROWSE_AUTHOR = "✍️ Browse by Author"
 BTN_SEARCH = "🔍 Search Books"
 BTN_MY_BOOKS = "📖 My Books"
 BTN_CONTRIBUTE = "🎁 Contribute a Book"
@@ -22,11 +23,12 @@ BTN_ADMIN = "🛠 Admin Panel"
 def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=BTN_BROWSE), KeyboardButton(text=BTN_BROWSE_CAT)],
-        [KeyboardButton(text=BTN_SEARCH), KeyboardButton(text=BTN_MY_BOOKS)],
-        [KeyboardButton(text=BTN_CONTRIBUTE), KeyboardButton(text=BTN_RULES)],
+        [KeyboardButton(text=BTN_BROWSE_AUTHOR), KeyboardButton(text=BTN_SEARCH)],
+        [KeyboardButton(text=BTN_MY_BOOKS), KeyboardButton(text=BTN_CONTRIBUTE)],
+        [KeyboardButton(text=BTN_RULES)],
     ]
     if is_admin:
-        rows.append([KeyboardButton(text=BTN_ADMIN)])
+        rows[-1].append(KeyboardButton(text=BTN_ADMIN))
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
@@ -155,6 +157,109 @@ def category_picker_kb(
                 callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:{cat_key}:0",
             )
         ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def author_language_picker_kb(counts: dict[str, int]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"🇪🇹 Amharic ({counts.get('Amharic', 0)} authors)",
+                    callback_data="auth:list:Amharic:0",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=f"🇬🇧 English ({counts.get('English', 0)} authors)",
+                    callback_data="auth:list:English:0",
+                ),
+            ],
+        ]
+    )
+
+
+def author_list_kb(
+    authors: list[tuple[str, str, int]],
+    lang: str,
+    page: int,
+    total_pages: int,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for author_key, name, count in authors:
+        short_name = name[:42] + ("…" if len(name) > 42 else "")
+        label = f"{short_name} ({count})" if count > 1 else short_name
+        rows.append([
+            InlineKeyboardButton(
+                text=label,
+                callback_data=f"auth:sel:{lang}:{author_key}:0",
+            )
+        ])
+
+    nav_row: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav_row.append(
+            InlineKeyboardButton(text="⬅️ Prev", callback_data=f"auth:list:{lang}:{page - 1}")
+        )
+    if total_pages > 1:
+        nav_row.append(
+            InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop")
+        )
+    if page + 1 < total_pages:
+        nav_row.append(
+            InlineKeyboardButton(text="Next ➡️", callback_data=f"auth:list:{lang}:{page + 1}")
+        )
+    if nav_row:
+        rows.append(nav_row)
+
+    rows.append([
+        InlineKeyboardButton(text="🌐 Change Language", callback_data="auth:langs")
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def author_books_kb(
+    items: list[BookAvailability],
+    lang: str,
+    author_key: str,
+    page: int,
+    total_pages: int,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in items:
+        b = item.book
+        short_title = b.title_original[:48] + ("…" if len(b.title_original) > 48 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=short_title,
+                callback_data=f"auth:view:{b.id}:{lang}:{author_key}:{page}",
+            )
+        ])
+
+    nav_row: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav_row.append(
+            InlineKeyboardButton(
+                text="⬅️ Prev", callback_data=f"auth:sel:{lang}:{author_key}:{page - 1}"
+            )
+        )
+    if total_pages > 1:
+        nav_row.append(
+            InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop")
+        )
+    if page + 1 < total_pages:
+        nav_row.append(
+            InlineKeyboardButton(
+                text="Next ➡️", callback_data=f"auth:sel:{lang}:{author_key}:{page + 1}"
+            )
+        )
+    if nav_row:
+        rows.append(nav_row)
+
+    rows.append([
+        InlineKeyboardButton(text="⬅️ All Authors", callback_data=f"auth:list:{lang}:0"),
+        InlineKeyboardButton(text="🌐 Change Language", callback_data="auth:langs"),
+    ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import and_, func, or_, select
@@ -188,6 +190,116 @@ async def get_language_counts(session: AsyncSession) -> dict[str, int]:
         elif "/" in lower:
             counts["Bilingual"] += 1
     return counts
+
+
+def format_author_name(raw_author: str, lang: str) -> str:
+    """Extract clean Amharic or English display name for an author."""
+    s = (raw_author or "").strip()
+    if not s or s.lower() == "not listed on cover":
+        return "Author Not Listed"
+
+    # Drop translator suffix like ' — ትርጉም፦ ...'
+    main = s.split("—")[0].strip()
+    # Drop inline Amharic translator note like '(ትርጉም፦ ...)'
+    main = re.sub(r"\s*\(ትርጉም[^)]*\)", "", main).strip()
+
+    match = re.match(r"^(.+?)\s*\(([^)]+)\)\s*$", main)
+    if lang == "Amharic":
+        if match and re.search(r"[\u1200-\u137F]", match.group(1)):
+            return match.group(1).strip()
+        return main
+
+    # English
+    if match and not re.search(r"[\u1200-\u137F]", match.group(2)):
+        return match.group(2).strip()
+    return main
+
+
+def author_key_hash(display_name: str) -> str:
+    return hashlib.blake2b(display_name.encode("utf-8"), digest_size=6).hexdigest()
+
+
+def _lang_matches_author_filter(book_language: str, lang: str) -> bool:
+    lower = (book_language or "").strip().lower()
+    if lang == "Amharic":
+        return "amharic" in lower
+    if lang == "English":
+        return "english" in lower
+    return False
+
+
+async def _grouped_authors(
+    session: AsyncSession, lang: str
+) -> list[tuple[str, str, list[Book]]]:
+    result = await session.execute(
+        select(Book).where(Book.is_active.is_(True)).order_by(Book.book_code.asc())
+    )
+    groups: dict[str, list[Book]] = {}
+    for book in result.scalars():
+        if not _lang_matches_author_filter(book.language, lang):
+            continue
+        display = format_author_name(book.author, lang)
+        groups.setdefault(display, []).append(book)
+
+    sorted_names = sorted(
+        groups.keys(),
+        key=lambda name: (name == "Author Not Listed", name.lower()),
+    )
+    return [(author_key_hash(name), name, groups[name]) for name in sorted_names]
+
+
+async def get_author_language_counts(session: AsyncSession) -> dict[str, int]:
+    amh = await _grouped_authors(session, "Amharic")
+    eng = await _grouped_authors(session, "English")
+    return {"Amharic": len(amh), "English": len(eng)}
+
+
+async def list_authors_by_language(
+    session: AsyncSession, lang: str, offset: int = 0, limit: int = 8
+) -> tuple[list[tuple[str, str, int]], int]:
+    groups = await _grouped_authors(session, lang)
+    total = len(groups)
+    sliced = groups[offset : offset + limit]
+    return [(key, name, len(books)) for key, name, books in sliced], total
+
+
+async def list_books_by_author_key(
+    session: AsyncSession,
+    lang: str,
+    author_key: str,
+    offset: int = 0,
+    limit: int = 8,
+) -> tuple[str, list[BookAvailability], int]:
+    groups = await _grouped_authors(session, lang)
+    target_name = ""
+    matched_books: list[Book] = []
+    for key, name, books in groups:
+        if key == author_key:
+            target_name = name
+            matched_books = books
+            break
+
+    if not matched_books:
+        return target_name, [], 0
+
+    book_ids = [b.id for b in matched_books]
+    occ_rows = await session.execute(
+        select(Loan.book_id, func.count(Loan.id))
+        .where(
+            Loan.book_id.in_(book_ids),
+            Loan.status.in_(RESERVED_OR_BORROWED_STATUSES),
+        )
+        .group_by(Loan.book_id)
+    )
+    occ_map = {row[0]: int(row[1]) for row in occ_rows.all()}
+
+    total = len(matched_books)
+    page_books = matched_books[offset : offset + limit]
+    items = [
+        BookAvailability(book=b, occupied_copies=occ_map.get(b.id, 0))
+        for b in page_books
+    ]
+    return target_name, items, total
 
 
 async def get_book_with_availability(

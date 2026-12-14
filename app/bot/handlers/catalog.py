@@ -9,9 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards import (
     BTN_BROWSE,
+    BTN_BROWSE_AUTHOR,
     BTN_BROWSE_CAT,
     BTN_SEARCH,
     admin_loan_action_kb,
+    author_books_kb,
+    author_language_picker_kb,
+    author_list_kb,
     book_detail_kb,
     catalog_list_kb,
     category_picker_kb,
@@ -22,11 +26,14 @@ from app.bot.states import SearchState
 from app.bot.utils import format_book_card, format_loan_admin_card, h, notify_admins
 from app.config import Settings
 from app.services.catalog_service import (
+    get_author_language_counts,
     get_book_with_availability,
     get_category_counts,
     get_category_label,
     get_language_counts,
+    list_authors_by_language,
     list_books,
+    list_books_by_author_key,
 )
 from app.services.loan_service import (
     create_borrow_request,
@@ -147,6 +154,100 @@ async def browse_by_category(
     )
 
 
+@router.message(F.text == BTN_BROWSE_AUTHOR)
+async def browse_by_author(
+    message: Message, state: FSMContext, session: AsyncSession
+) -> None:
+    await state.clear()
+    tg_user = message.from_user
+    if tg_user is None:
+        return
+    user = await get_user_by_telegram_id(session, tg_user.id)
+    if user is None:
+        await message.answer("Please run /start to register first.")
+        return
+
+    counts = await get_author_language_counts(session)
+    await message.answer(
+        "✍️ <b>Browse by Author</b>\nChoose an author language:",
+        parse_mode="HTML",
+        reply_markup=author_language_picker_kb(counts),
+    )
+
+
+@router.callback_query(F.data == "auth:langs")
+async def open_author_language_picker(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    counts = await get_author_language_counts(session)
+    text = "✍️ <b>Browse by Author</b>\nChoose an author language:"
+    kb = author_language_picker_kb(counts)
+    if callback.message:
+        if callback.message.photo:
+            await callback.message.delete()
+            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+        else:
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("auth:list:"))
+async def list_authors_page(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    parts = callback.data.split(":")
+    lang = parts[2]
+    page = int(parts[3])
+
+    authors, total = await list_authors_by_language(
+        session, lang=lang, offset=max(0, page) * PAGE_SIZE, limit=PAGE_SIZE
+    )
+    total_pages = max(1, math.ceil(total / PAGE_SIZE))
+    page = min(page, total_pages - 1)
+
+    text = f"✍️ <b>{h(lang)} Authors</b> ({total})\nSelect an author to view their books:"
+    kb = author_list_kb(authors, lang, page, total_pages)
+    if callback.message:
+        if callback.message.photo:
+            await callback.message.delete()
+            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+        else:
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("auth:sel:"))
+async def list_author_books_page(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    parts = callback.data.split(":")
+    lang = parts[2]
+    author_key = parts[3]
+    page = int(parts[4])
+
+    author_name, items, total = await list_books_by_author_key(
+        session, lang=lang, author_key=author_key, offset=max(0, page) * PAGE_SIZE, limit=PAGE_SIZE
+    )
+    total_pages = max(1, math.ceil(total / PAGE_SIZE))
+    page = min(page, total_pages - 1)
+
+    if not items:
+        text = "✍️ No books found for this author."
+    else:
+        text = (
+            f"✍️ <b>{h(author_name)}</b> ({total} book(s))\n"
+            "Tap a book below to view details or request to borrow:"
+        )
+    kb = author_books_kb(items, lang, author_key, page, total_pages)
+    if callback.message:
+        if callback.message.photo:
+            await callback.message.delete()
+            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+        else:
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
 @router.message(F.text == BTN_SEARCH)
 async def start_search(
     message: Message, state: FSMContext, session: AsyncSession
@@ -242,23 +343,16 @@ async def paginate_search(
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("cat:view:"))
-async def view_book_detail(
-    callback: CallbackQuery, session: AsyncSession
+async def _send_book_detail(
+    callback: CallbackQuery,
+    session: AsyncSession,
+    book_id: int,
+    back_cb: str,
 ) -> None:
-    tg_user = callback.from_user
-    user = await get_user_by_telegram_id(session, tg_user.id)
+    user = await get_user_by_telegram_id(session, callback.from_user.id)
     if user is None:
         await callback.answer("Please run /start to register first.", show_alert=True)
         return
-
-    parts = callback.data.split(":")
-    book_id = int(parts[2])
-    lang_filter = parts[3]
-    avail_only = parts[4]
-    cat_filter = parts[5]
-    page = parts[6]
-    from_search = parts[7] if len(parts) > 7 else "0"
 
     avail = await get_book_with_availability(session, book_id)
     if avail is None:
@@ -276,11 +370,6 @@ async def view_book_detail(
             f"Only 1 book is allowed at a time.</i>"
         )
 
-    back_cb = (
-        f"cat:spage:{page}"
-        if from_search == "1"
-        else f"cat:list:{lang_filter}:{avail_only}:{cat_filter}:{page}"
-    )
     kb = book_detail_kb(
         book_id=book_id,
         is_available=avail.is_available,
@@ -303,6 +392,40 @@ async def view_book_detail(
                 card_text, parse_mode="HTML", reply_markup=kb
             )
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("cat:view:"))
+async def view_book_detail(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    lang_filter = parts[3]
+    avail_only = parts[4]
+    cat_filter = parts[5]
+    page = parts[6]
+    from_search = parts[7] if len(parts) > 7 else "0"
+
+    back_cb = (
+        f"cat:spage:{page}"
+        if from_search == "1"
+        else f"cat:list:{lang_filter}:{avail_only}:{cat_filter}:{page}"
+    )
+    await _send_book_detail(callback, session, book_id, back_cb)
+
+
+@router.callback_query(F.data.startswith("auth:view:"))
+async def view_author_book_detail(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    parts = callback.data.split(":")
+    book_id = int(parts[2])
+    lang = parts[3]
+    author_key = parts[4]
+    page = parts[5]
+    await _send_book_detail(
+        callback, session, book_id, f"auth:sel:{lang}:{author_key}:{page}"
+    )
 
 
 @router.callback_query(F.data.startswith("loan:req:"))
