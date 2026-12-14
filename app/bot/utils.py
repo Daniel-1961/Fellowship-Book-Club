@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 from typing import Any
@@ -122,11 +123,14 @@ async def notify_admins(
     photo_file_id: str | None = None,
 ) -> None:
     admins = await get_all_admins(session)
-    for admin in admins:
+    if not admins:
+        return
+
+    async def _send(admin_tg_id: int) -> None:
         try:
             if photo_file_id:
                 await bot.send_photo(
-                    chat_id=admin.telegram_id,
+                    chat_id=admin_tg_id,
                     photo=photo_file_id,
                     caption=text[:1024],
                     parse_mode="HTML",
@@ -134,10 +138,12 @@ async def notify_admins(
                 )
             else:
                 await bot.send_message(
-                    chat_id=admin.telegram_id,
+                    chat_id=admin_tg_id,
                     text=text,
                     parse_mode="HTML",
                     reply_markup=reply_markup,
                 )
         except Exception as exc:
-            logger.warning("Could not notify admin %s: %s", admin.telegram_id, exc)
+            logger.warning("Could not notify admin %s: %s", admin_tg_id, exc)
+
+    await asyncio.gather(*(_send(admin.telegram_id) for admin in admins))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -39,14 +41,19 @@ async def cmd_start(
                 phone=existing.phone,
                 bootstrap_admin_ids=settings.admin_id_set,
             )
-        if message.bot:
-            await sync_user_commands(message.bot, tg_user.id, is_admin=existing.is_admin)
-        await message.answer(
+        reply_coro = message.answer(
             f"Welcome back, <b>{h(existing.full_name)}</b>!\n"
             f"Use the menu below to browse books, check your loans, or contribute a book.",
             parse_mode="HTML",
             reply_markup=main_menu_kb(is_admin=existing.is_admin),
         )
+        if existing.is_admin and message.bot:
+            await asyncio.gather(
+                reply_coro,
+                sync_user_commands(message.bot, tg_user.id, is_admin=True),
+            )
+        else:
+            await reply_coro
         return
 
     await state.set_state(RegistrationState.full_name)
@@ -113,15 +120,20 @@ async def process_phone(
         bootstrap_admin_ids=settings.admin_id_set,
     )
     await state.clear()
-    if message.bot:
-        await sync_user_commands(message.bot, tg_user.id, is_admin=user.is_admin)
 
-    await message.answer(
+    reply_coro = message.answer(
         f"✅ Registration complete, <b>{h(user.full_name)}</b>!\n"
         "You can now browse available books, request to borrow, or contribute books right away.",
         parse_mode="HTML",
         reply_markup=main_menu_kb(is_admin=user.is_admin),
     )
+    if user.is_admin and message.bot:
+        await asyncio.gather(
+            reply_coro,
+            sync_user_commands(message.bot, tg_user.id, is_admin=True),
+        )
+    else:
+        await reply_coro
 
 
 @router.message(Command("menu"))

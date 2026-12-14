@@ -114,8 +114,9 @@ async def list_books(
     )
 
     occupied_col = func.coalesce(occupied_subq.c.occupied, 0)
+    total_col = func.count().over().label("total_count")
     stmt = (
-        select(Book, occupied_col.label("occupied"))
+        select(Book, occupied_col.label("occupied"), total_col)
         .outerjoin(occupied_subq, Book.id == occupied_subq.c.book_id)
         .where(Book.is_active.is_(True))
     )
@@ -147,13 +148,19 @@ async def list_books(
             )
         )
 
-    count_stmt = select(func.count()).select_from(stmt.subquery())
-    total = int(await session.scalar(count_stmt) or 0)
-
-    rows = await session.execute(
-        stmt.order_by(Book.book_code.asc()).offset(offset).limit(limit)
-    )
-    items = [BookAvailability(book=row[0], occupied_copies=int(row[1])) for row in rows.all()]
+    rows = (
+        await session.execute(
+            stmt.order_by(Book.book_code.asc()).offset(offset).limit(limit)
+        )
+    ).all()
+    if rows:
+        total = int(rows[0][2])
+    elif offset > 0:
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = int(await session.scalar(count_stmt) or 0)
+    else:
+        total = 0
+    items = [BookAvailability(book=row[0], occupied_copies=int(row[1])) for row in rows]
     return items, total
 
 
@@ -249,9 +256,18 @@ async def _grouped_authors(
 
 
 async def get_author_language_counts(session: AsyncSession) -> dict[str, int]:
-    amh = await _grouped_authors(session, "Amharic")
-    eng = await _grouped_authors(session, "English")
-    return {"Amharic": len(amh), "English": len(eng)}
+    """Compute Amharic and English unique author counts in a single DB query."""
+    result = await session.execute(
+        select(Book.language, Book.author).where(Book.is_active.is_(True))
+    )
+    amh_authors: set[str] = set()
+    eng_authors: set[str] = set()
+    for lang, raw_author in result.all():
+        if _lang_matches_author_filter(lang, "Amharic"):
+            amh_authors.add(format_author_name(raw_author, "Amharic"))
+        if _lang_matches_author_filter(lang, "English"):
+            eng_authors.add(format_author_name(raw_author, "English"))
+    return {"Amharic": len(amh_authors), "English": len(eng_authors)}
 
 
 async def list_authors_by_language(
@@ -305,19 +321,24 @@ async def list_books_by_author_key(
 async def get_book_with_availability(
     session: AsyncSession, book_id: int
 ) -> BookAvailability | None:
-    book = await session.get(Book, book_id)
-    if book is None or not book.is_active:
-        return None
-    occupied = (
-        await session.scalar(
-            select(func.count(Loan.id)).where(
-                Loan.book_id == book_id,
-                Loan.status.in_(RESERVED_OR_BORROWED_STATUSES),
+    occ_subq = (
+        select(func.count(Loan.id))
+        .where(
+            Loan.book_id == book_id,
+            Loan.status.in_(RESERVED_OR_BORROWED_STATUSES),
+        )
+        .scalar_subquery()
+    )
+    row = (
+        await session.execute(
+            select(Book, occ_subq.label("occupied")).where(
+                Book.id == book_id, Book.is_active.is_(True)
             )
         )
-        or 0
-    )
-    return BookAvailability(book=book, occupied_copies=int(occupied))
+    ).first()
+    if row is None:
+        return None
+    return BookAvailability(book=row[0], occupied_copies=int(row[1] or 0))
 
 
 async def get_inventory_summary(session: AsyncSession) -> InventorySummary:

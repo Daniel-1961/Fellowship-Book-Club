@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import math
 
 from aiogram import F, Router
@@ -122,15 +123,11 @@ async def open_language_picker(
     callback: CallbackQuery, session: AsyncSession
 ) -> None:
     counts = await get_language_counts(session)
-    text = "📚 <b>Browse Books</b>\nChoose a language to view books:"
-    kb = language_picker_kb(counts)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(
+        callback,
+        "📚 <b>Browse Books</b>\nChoose a language to view books:",
+        language_picker_kb(counts),
+    )
 
 
 @router.message(F.text == BTN_BROWSE_CAT)
@@ -175,20 +172,32 @@ async def browse_by_author(
     )
 
 
+async def _respond_or_edit(
+    callback: CallbackQuery, text: str, kb
+) -> None:
+    if callback.message is None:
+        await callback.answer()
+        return
+    if callback.message.photo:
+        await asyncio.gather(
+            callback.answer(),
+            callback.message.delete(),
+        )
+        await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+    else:
+        await asyncio.gather(
+            callback.answer(),
+            callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb),
+        )
+
+
 @router.callback_query(F.data == "auth:langs")
 async def open_author_language_picker(
     callback: CallbackQuery, session: AsyncSession
 ) -> None:
     counts = await get_author_language_counts(session)
     text = "✍️ <b>Browse by Author</b>\nChoose an author language:"
-    kb = author_language_picker_kb(counts)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(callback, text, author_language_picker_kb(counts))
 
 
 @router.callback_query(F.data.startswith("auth:list:"))
@@ -206,14 +215,7 @@ async def list_authors_page(
     page = min(page, total_pages - 1)
 
     text = f"✍️ <b>{h(lang)} Authors</b> ({total})\nSelect an author to view their books:"
-    kb = author_list_kb(authors, lang, page, total_pages)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(callback, text, author_list_kb(authors, lang, page, total_pages))
 
 
 @router.callback_query(F.data.startswith("auth:sel:"))
@@ -238,14 +240,7 @@ async def list_author_books_page(
             f"✍️ <b>{h(author_name)}</b> ({total} book(s))\n"
             "Tap a book below to view details or request to borrow:"
         )
-    kb = author_books_kb(items, lang, author_key, page, total_pages)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(callback, text, author_books_kb(items, lang, author_key, page, total_pages))
 
 
 @router.message(F.text == BTN_SEARCH)
@@ -297,13 +292,11 @@ async def open_category_picker(
     lang_filter = parts[2]
     avail_only = bool(int(parts[3]))
     categories = await get_category_counts(session)
-    if callback.message:
-        await callback.message.edit_text(
-            "🗂 <b>Browse by Category</b>\nChoose a category below:",
-            parse_mode="HTML",
-            reply_markup=category_picker_kb(categories, lang_filter, avail_only),
-        )
-    await callback.answer()
+    await _respond_or_edit(
+        callback,
+        "🗂 <b>Browse by Category</b>\nChoose a category below:",
+        category_picker_kb(categories, lang_filter, avail_only),
+    )
 
 
 @router.callback_query(F.data.startswith("cat:list:"))
@@ -317,13 +310,7 @@ async def paginate_catalog(
     page = int(parts[5])
 
     text, kb = await _render_catalog_page(session, lang_filter, avail_only, cat_filter, page)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(callback, text, kb)
 
 
 @router.callback_query(F.data.startswith("cat:spage:"))
@@ -334,13 +321,7 @@ async def paginate_search(
     data = await state.get_data()
     query = data.get("search_query", "")
     text, kb = await _render_catalog_page(session, "All", False, "all", page, search=query)
-    if callback.message:
-        if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await callback.answer()
+    await _respond_or_edit(callback, text, kb)
 
 
 async def _send_book_detail(
@@ -445,28 +426,30 @@ async def request_borrow(
         return
 
     loan = res.loan
-    await callback.answer("Request sent to admins!", show_alert=False)
-
     confirm_text = (
         f"✅ <b>Borrow Request Submitted ({h(loan.loan_code)})</b>\n\n"
         f"📘 <b>[{h(loan.book.book_code)}]</b> {h(loan.book.title_original)}\n"
         f"⏳ Status: <b>Pending Admin Approval</b>\n\n"
         f"An admin will review your request soon. Standard lending period is {settings.LOAN_DAYS} days from pickup."
     )
+    admin_text = "📥 <b>New Borrow Request!</b>\n\n" + format_loan_admin_card(loan)
+
+    tasks = [
+        callback.answer("Request sent to admins!", show_alert=False),
+        notify_admins(
+            bot=callback.bot,
+            session=session,
+            text=admin_text,
+            reply_markup=admin_loan_action_kb(loan.id, loan.status),
+        ),
+    ]
     if callback.message:
         if callback.message.photo:
-            await callback.message.delete()
-            await callback.message.answer(confirm_text, parse_mode="HTML")
+            tasks.append(callback.message.delete())
+            tasks.append(callback.message.answer(confirm_text, parse_mode="HTML"))
         else:
-            await callback.message.edit_text(confirm_text, parse_mode="HTML")
-
-    admin_text = "📥 <b>New Borrow Request!</b>\n\n" + format_loan_admin_card(loan)
-    await notify_admins(
-        bot=callback.bot,
-        session=session,
-        text=admin_text,
-        reply_markup=admin_loan_action_kb(loan.id, loan.status),
-    )
+            tasks.append(callback.message.edit_text(confirm_text, parse_mode="HTML"))
+    await asyncio.gather(*tasks)
 
 
 @router.callback_query(F.data.startswith("loan:wl:"))
