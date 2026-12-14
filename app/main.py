@@ -7,15 +7,16 @@ from contextlib import asynccontextmanager
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import BotCommand, Update
+from aiogram.types import Update
 from fastapi import FastAPI, Header, HTTPException, Request, status
 
 from app.bot.dispatcher import create_dispatcher
+from app.bot.utils import MEMBER_COMMANDS, sync_user_commands
 from app.config import get_settings
 from app.db.seed import seed_initial_catalog
 from app.db.session import create_engine_and_sessionmaker, init_db
 from app.services.reminder_service import process_due_reminders
-from app.services.user_service import sync_bootstrap_admins
+from app.services.user_service import get_all_admins, sync_bootstrap_admins
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,13 +43,12 @@ async def lifespan(_app: FastAPI):
         if seeded:
             logger.info("Seeded %d books from initial_catalog.csv.", seeded)
         await sync_bootstrap_admins(session, settings.admin_id_set)
+        admins = await get_all_admins(session)
 
-    await bot.set_my_commands([
-        BotCommand(command="start", description="Start / Register"),
-        BotCommand(command="menu", description="Open main menu"),
-        BotCommand(command="admin", description="Open admin panel (admins only)"),
-        BotCommand(command="cancel", description="Cancel current form"),
-    ])
+    await bot.set_my_commands(MEMBER_COMMANDS)
+    admin_tg_ids = settings.admin_id_set | {a.telegram_id for a in admins}
+    for admin_tg_id in admin_tg_ids:
+        await sync_user_commands(bot, admin_tg_id, is_admin=True)
 
     if settings.webhook_url:
         await bot.set_webhook(

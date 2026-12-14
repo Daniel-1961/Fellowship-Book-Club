@@ -21,6 +21,7 @@ from app.bot.utils import (
     format_contribution_card,
     format_loan_admin_card,
     h,
+    sync_user_commands,
 )
 from app.config import Settings
 from app.db.models import LoanStatus, OwnershipType, User, UserRole
@@ -589,12 +590,18 @@ async def cb_toggle_role(
     target_role = UserRole(parts[3])
     page = int(parts[4])
 
-    ok, msg, _ = await set_user_role(
+    ok, msg, updated_user = await set_user_role(
         session=session,
         target_user_id=target_id,
         new_role=target_role,
         bootstrap_admin_ids=settings.admin_id_set,
     )
+    if ok and updated_user and callback.bot:
+        await sync_user_commands(
+            callback.bot,
+            updated_user.telegram_id,
+            is_admin=(target_role == UserRole.ADMIN),
+        )
     await callback.answer(msg, show_alert=not ok)
 
     members, total = await list_members(session, offset=page * 8, limit=8)

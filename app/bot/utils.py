@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from aiogram import Bot
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import BotCommand, BotCommandScopeChat, InlineKeyboardMarkup
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Book, Contribution, Loan, User
@@ -13,6 +13,31 @@ from app.services.catalog_service import BookAvailability
 from app.services.user_service import get_all_admins
 
 logger = logging.getLogger(__name__)
+
+MEMBER_COMMANDS = [
+    BotCommand(command="start", description="Start / Register"),
+    BotCommand(command="menu", description="Open main menu"),
+    BotCommand(command="cancel", description="Cancel current form"),
+]
+
+ADMIN_COMMANDS = [
+    BotCommand(command="start", description="Start / Register"),
+    BotCommand(command="menu", description="Open main menu"),
+    BotCommand(command="admin", description="Open admin panel"),
+    BotCommand(command="cancel", description="Cancel current form"),
+]
+
+
+async def sync_user_commands(bot: Bot, telegram_id: int, is_admin: bool) -> None:
+    """Show /admin only in admins' chat command menu; ordinary users get MEMBER_COMMANDS."""
+    scope = BotCommandScopeChat(chat_id=telegram_id)
+    try:
+        if is_admin:
+            await bot.set_my_commands(ADMIN_COMMANDS, scope=scope)
+        else:
+            await bot.delete_my_commands(scope=scope)
+    except Exception as exc:
+        logger.debug("Could not sync commands for %s: %s", telegram_id, exc)
 
 
 def h(value: Any) -> str:

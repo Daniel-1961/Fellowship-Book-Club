@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards import BTN_RULES, main_menu_kb, phone_request_kb
 from app.bot.states import RegistrationState
-from app.bot.utils import h
+from app.bot.utils import h, sync_user_commands
 from app.config import Settings
 from app.services.user_service import get_user_by_telegram_id, register_or_update_user
 
@@ -39,6 +39,8 @@ async def cmd_start(
                 phone=existing.phone,
                 bootstrap_admin_ids=settings.admin_id_set,
             )
+        if message.bot:
+            await sync_user_commands(message.bot, tg_user.id, is_admin=existing.is_admin)
         await message.answer(
             f"Welcome back, <b>{h(existing.full_name)}</b>!\n"
             f"Use the menu below to browse books, check your loans, or contribute a book.",
@@ -111,6 +113,8 @@ async def process_phone(
         bootstrap_admin_ids=settings.admin_id_set,
     )
     await state.clear()
+    if message.bot:
+        await sync_user_commands(message.bot, tg_user.id, is_admin=user.is_admin)
 
     await message.answer(
         f"✅ Registration complete, <b>{h(user.full_name)}</b>!\n"
