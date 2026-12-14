@@ -15,6 +15,7 @@ from app.bot.keyboards import (
     book_detail_kb,
     catalog_list_kb,
     category_picker_kb,
+    language_picker_kb,
     main_menu_kb,
 )
 from app.bot.states import SearchState
@@ -24,6 +25,7 @@ from app.services.catalog_service import (
     get_book_with_availability,
     get_category_counts,
     get_category_label,
+    get_language_counts,
     list_books,
 )
 from app.services.loan_service import (
@@ -100,8 +102,28 @@ async def browse_books(
         await message.answer("Please run /start to register first.")
         return
 
-    text, kb = await _render_catalog_page(session, "All", False, "all", 0)
-    await message.answer(text, parse_mode="HTML", reply_markup=kb)
+    counts = await get_language_counts(session)
+    await message.answer(
+        "📚 <b>Browse Books</b>\nChoose a language to view books:",
+        parse_mode="HTML",
+        reply_markup=language_picker_kb(counts),
+    )
+
+
+@router.callback_query(F.data == "cat:langs")
+async def open_language_picker(
+    callback: CallbackQuery, session: AsyncSession
+) -> None:
+    counts = await get_language_counts(session)
+    text = "📚 <b>Browse Books</b>\nChoose a language to view books:"
+    kb = language_picker_kb(counts)
+    if callback.message:
+        if callback.message.photo:
+            await callback.message.delete()
+            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+        else:
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
 
 
 @router.message(F.text == BTN_BROWSE_CAT)
@@ -236,6 +258,7 @@ async def view_book_detail(
     avail_only = parts[4]
     cat_filter = parts[5]
     page = parts[6]
+    from_search = parts[7] if len(parts) > 7 else "0"
 
     avail = await get_book_with_availability(session, book_id)
     if avail is None:
@@ -253,12 +276,17 @@ async def view_book_detail(
             f"Only 1 book is allowed at a time.</i>"
         )
 
+    back_cb = (
+        f"cat:spage:{page}"
+        if from_search == "1"
+        else f"cat:list:{lang_filter}:{avail_only}:{cat_filter}:{page}"
+    )
     kb = book_detail_kb(
         book_id=book_id,
         is_available=avail.is_available,
         has_active_loan=active_loan is not None,
         on_waitlist=on_wl,
-        back_callback=f"cat:list:{lang_filter}:{avail_only}:{cat_filter}:{page}",
+        back_callback=back_cb,
     )
 
     if callback.message:

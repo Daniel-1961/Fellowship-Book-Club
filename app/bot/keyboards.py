@@ -40,6 +40,35 @@ def phone_request_kb() -> ReplyKeyboardMarkup:
     )
 
 
+def language_picker_kb(counts: dict[str, int]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text=f"🌐 All Books ({counts.get('All', 0)})",
+                callback_data="cat:list:All:0:all:0",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text=f"🇪🇹 Amharic ({counts.get('Amharic', 0)})",
+                callback_data="cat:list:Amharic:0:all:0",
+            ),
+            InlineKeyboardButton(
+                text=f"🇬🇧 English ({counts.get('English', 0)})",
+                callback_data="cat:list:English:0:all:0",
+            ),
+        ],
+    ]
+    if counts.get("Bilingual", 0) > 0:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"🔀 Bilingual ({counts.get('Bilingual', 0)})",
+                callback_data="cat:list:Bilingual:0:all:0",
+            )
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def catalog_list_kb(
     items: list[BookAvailability],
     lang_filter: str,
@@ -51,53 +80,16 @@ def catalog_list_kb(
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
 
-    # Filter row (only when browsing catalog, not during text search)
-    if not search_active:
-        def _lbl(label: str, key: str) -> str:
-            return f"• {label}" if lang_filter == key else label
-
-        rows.append([
-            InlineKeyboardButton(
-                text=_lbl("All", "All"),
-                callback_data=f"cat:list:All:{int(avail_only)}:{cat_filter}:0",
-            ),
-            InlineKeyboardButton(
-                text=_lbl("Amharic", "Amharic"),
-                callback_data=f"cat:list:Amharic:{int(avail_only)}:{cat_filter}:0",
-            ),
-            InlineKeyboardButton(
-                text=_lbl("English", "English"),
-                callback_data=f"cat:list:English:{int(avail_only)}:{cat_filter}:0",
-            ),
-            InlineKeyboardButton(
-                text=_lbl("Bilingual", "Bilingual"),
-                callback_data=f"cat:list:Bilingual:{int(avail_only)}:{cat_filter}:0",
-            ),
-        ])
-        avail_lbl = "✅ Available Only" if avail_only else "⬜ Available Only"
-        cat_btn_lbl = (
-            "🗂 Browse by Category"
-            if cat_filter == "all"
-            else f"🗂 {get_category_label(cat_filter)}"
-        )
-        rows.append([
-            InlineKeyboardButton(
-                text=avail_lbl,
-                callback_data=f"cat:list:{lang_filter}:{int(not avail_only)}:{cat_filter}:0",
-            ),
-            InlineKeyboardButton(
-                text=cat_btn_lbl,
-                callback_data=f"cat:cats:{lang_filter}:{int(avail_only)}",
-            ),
-        ])
-
     for item in items:
         b = item.book
         short_title = b.title_original[:48] + ("…" if len(b.title_original) > 48 else "")
         rows.append([
             InlineKeyboardButton(
                 text=short_title,
-                callback_data=f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:{cat_filter}:{page}",
+                callback_data=(
+                    f"cat:view:{b.id}:{lang_filter}:{int(avail_only)}:"
+                    f"{cat_filter}:{page}:{int(search_active)}"
+                ),
             )
         ])
 
@@ -121,6 +113,24 @@ def catalog_list_kb(
         )
     if nav_row:
         rows.append(nav_row)
+
+    if not search_active:
+        avail_lbl = "✅ Available Only" if avail_only else "⬜ Available Only"
+        switch_btn = (
+            InlineKeyboardButton(text="🌐 Change Language", callback_data="cat:langs")
+            if cat_filter == "all"
+            else InlineKeyboardButton(
+                text="🗂 Change Category",
+                callback_data=f"cat:cats:{lang_filter}:{int(avail_only)}",
+            )
+        )
+        rows.append([
+            InlineKeyboardButton(
+                text=avail_lbl,
+                callback_data=f"cat:list:{lang_filter}:{int(not avail_only)}:{cat_filter}:0",
+            ),
+            switch_btn,
+        ])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

@@ -172,6 +172,24 @@ async def get_category_counts(session: AsyncSession) -> list[tuple[str, str, int
     return output
 
 
+async def get_language_counts(session: AsyncSession) -> dict[str, int]:
+    """Return book counts per language filter option."""
+    result = await session.execute(
+        select(Book.language).where(Book.is_active.is_(True))
+    )
+    counts = {"All": 0, "Amharic": 0, "English": 0, "Bilingual": 0}
+    for lang in result.scalars():
+        counts["All"] += 1
+        lower = (lang or "").strip().lower()
+        if lower == "amharic":
+            counts["Amharic"] += 1
+        elif lower == "english":
+            counts["English"] += 1
+        elif "/" in lower:
+            counts["Bilingual"] += 1
+    return counts
+
+
 async def get_book_with_availability(
     session: AsyncSession, book_id: int
 ) -> BookAvailability | None:
