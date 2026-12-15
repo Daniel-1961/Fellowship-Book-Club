@@ -17,6 +17,10 @@ from app.services.user_service import get_user_by_telegram_id, register_or_updat
 router = Router(name="start")
 
 
+async def _exec(awaitable):
+    return await awaitable
+
+
 @router.message(CommandStart())
 async def cmd_start(
     message: Message,
@@ -49,7 +53,7 @@ async def cmd_start(
         )
         if existing.is_admin and message.bot:
             await asyncio.gather(
-                reply_coro,
+                _exec(reply_coro),
                 sync_user_commands(message.bot, tg_user.id, is_admin=True),
             )
         else:
@@ -129,7 +133,7 @@ async def process_phone(
     )
     if user.is_admin and message.bot:
         await asyncio.gather(
-            reply_coro,
+            _exec(reply_coro),
             sync_user_commands(message.bot, tg_user.id, is_admin=True),
         )
     else:

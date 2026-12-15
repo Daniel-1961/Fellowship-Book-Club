@@ -50,10 +50,16 @@ def _category_clause(category_filter: str):
     if category_filter == "other":
         all_kws = [kw for _, _, kws in CATEGORY_BUCKETS for kw in kws]
         return and_(*[~Book.category.ilike(f"%{kw}%") for kw in all_kws])
-    entry = CATEGORY_MAP.get(category_filter)
-    if entry:
-        _, kws = entry
-        return or_(*[Book.category.ilike(f"%{kw}%") for kw in kws])
+
+    prior_kws: list[str] = []
+    for key, _, kws in CATEGORY_BUCKETS:
+        if key == category_filter:
+            include = or_(*[Book.category.ilike(f"%{kw}%") for kw in kws])
+            if not prior_kws:
+                return include
+            exclude = and_(*[~Book.category.ilike(f"%{kw}%") for kw in prior_kws])
+            return and_(include, exclude)
+        prior_kws.extend(kws)
     return None
 
 

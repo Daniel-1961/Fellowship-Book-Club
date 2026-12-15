@@ -172,6 +172,10 @@ async def browse_by_author(
     )
 
 
+async def _exec(awaitable):
+    return await awaitable
+
+
 async def _respond_or_edit(
     callback: CallbackQuery, text: str, kb
 ) -> None:
@@ -180,14 +184,14 @@ async def _respond_or_edit(
         return
     if callback.message.photo:
         await asyncio.gather(
-            callback.answer(),
-            callback.message.delete(),
+            _exec(callback.answer()),
+            _exec(callback.message.delete()),
         )
         await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
     else:
         await asyncio.gather(
-            callback.answer(),
-            callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb),
+            _exec(callback.answer()),
+            _exec(callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)),
         )
 
 
@@ -434,22 +438,25 @@ async def request_borrow(
     )
     admin_text = "📥 <b>New Borrow Request!</b>\n\n" + format_loan_admin_card(loan)
 
-    tasks = [
-        callback.answer("Request sent to admins!", show_alert=False),
+    async def _reply_user() -> None:
+        if callback.message is None:
+            return
+        if callback.message.photo:
+            await callback.message.delete()
+            await callback.message.answer(confirm_text, parse_mode="HTML")
+        else:
+            await callback.message.edit_text(confirm_text, parse_mode="HTML")
+
+    await asyncio.gather(
+        _exec(callback.answer("Request sent to admins!", show_alert=False)),
+        _reply_user(),
         notify_admins(
             bot=callback.bot,
             session=session,
             text=admin_text,
             reply_markup=admin_loan_action_kb(loan.id, loan.status),
         ),
-    ]
-    if callback.message:
-        if callback.message.photo:
-            tasks.append(callback.message.delete())
-            tasks.append(callback.message.answer(confirm_text, parse_mode="HTML"))
-        else:
-            tasks.append(callback.message.edit_text(confirm_text, parse_mode="HTML"))
-    await asyncio.gather(*tasks)
+    )
 
 
 @router.callback_query(F.data.startswith("loan:wl:"))
