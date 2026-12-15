@@ -6,7 +6,7 @@ from aiogram import BaseMiddleware, Dispatcher
 from aiogram.types import TelegramObject
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.bot.handlers import admin, catalog, contribute, my_books, start
+from app.bot.handlers import admin, bs_resources, catalog, contribute, my_books, start
 from app.config import Settings
 from app.db.fsm_storage import PostgresFSMStorage
 
@@ -46,6 +46,7 @@ def create_dispatcher(
 
     dp.include_router(start.router)
     dp.include_router(admin.router)
+    dp.include_router(bs_resources.router)
     dp.include_router(contribute.router)
     dp.include_router(my_books.router)
     dp.include_router(catalog.router)

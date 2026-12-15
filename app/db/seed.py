@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Book, OwnershipType
+from app.db.models import BSResource, Book, OwnershipType
 
 DEFAULT_CSV_PATH = Path(__file__).resolve().parents[2] / "data" / "initial_catalog.csv"
+DEFAULT_BS_JSON_PATH = Path(__file__).resolve().parents[2] / "data" / "bs_resources.json"
 
 
 async def seed_initial_catalog(
@@ -50,4 +52,44 @@ async def seed_initial_catalog(
             inserted += 1
 
     await session.commit()
+    return inserted
+
+
+async def seed_bs_resources(
+    session: AsyncSession, json_path: Path = DEFAULT_BS_JSON_PATH
+) -> int:
+    """Seed BS-Team resources idempotently by resource_code."""
+    if not json_path.exists():
+        return 0
+
+    raw_items = json.loads(json_path.read_text(encoding="utf-8"))
+    existing_codes = set(
+        (await session.scalars(select(BSResource.resource_code))).all()
+    )
+
+    inserted = 0
+    for row in raw_items:
+        code = (row.get("resource_code") or "").strip()
+        if not code or code in existing_codes:
+            continue
+        session.add(
+            BSResource(
+                resource_code=code,
+                section=(row.get("section") or "").strip(),
+                series=(row.get("series") or "").strip(),
+                part_key=(row.get("part_key") or "").strip(),
+                part_order=int(row.get("part_order") or 0),
+                item_type=(row.get("item_type") or "summary").strip(),
+                title=(row.get("title") or "").strip(),
+                content_text=row.get("content_text") or "",
+                external_url=(row.get("external_url") or "").strip(),
+                source_date=(row.get("source_date") or "").strip(),
+                is_active=True,
+            )
+        )
+        existing_codes.add(code)
+        inserted += 1
+
+    if inserted:
+        await session.commit()
     return inserted

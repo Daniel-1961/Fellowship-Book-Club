@@ -45,6 +45,29 @@ def h(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
+def split_text_chunks(text: str, max_len: int = 3400) -> list[str]:
+    """Split plain text cleanly at paragraph or line boundaries for Telegram limits."""
+    text = (text or "").strip()
+    if len(text) <= max_len:
+        return [text] if text else [""]
+
+    chunks: list[str] = []
+    remaining = text
+    while len(remaining) > max_len:
+        split_at = remaining.rfind("\n\n", 0, max_len)
+        if split_at < max_len // 3:
+            split_at = remaining.rfind("\n", 0, max_len)
+        if split_at < max_len // 3:
+            split_at = remaining.rfind(" ", 0, max_len)
+        if split_at <= 0:
+            split_at = max_len
+        chunks.append(remaining[:split_at].rstrip())
+        remaining = remaining[split_at:].lstrip()
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
 def format_book_card(avail: BookAvailability) -> str:
     book: Book = avail.book
     status_icon = "✅" if avail.is_available else "⏳"

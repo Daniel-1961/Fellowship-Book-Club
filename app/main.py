@@ -13,7 +13,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, status
 from app.bot.dispatcher import create_dispatcher
 from app.bot.utils import MEMBER_COMMANDS, sync_user_commands
 from app.config import get_settings
-from app.db.seed import seed_initial_catalog
+from app.db.seed import seed_bs_resources, seed_initial_catalog
 from app.db.session import create_engine_and_sessionmaker, init_db
 from app.services.reminder_service import process_due_reminders
 from app.services.user_service import get_all_admins, sync_bootstrap_admins
@@ -42,6 +42,9 @@ async def lifespan(_app: FastAPI):
         seeded = await seed_initial_catalog(session)
         if seeded:
             logger.info("Seeded %d books from initial_catalog.csv.", seeded)
+        bs_seeded = await seed_bs_resources(session)
+        if bs_seeded:
+            logger.info("Seeded %d BS-Team resources from bs_resources.json.", bs_seeded)
         await sync_bootstrap_admins(session, settings.admin_id_set)
         admins = await get_all_admins(session)
 

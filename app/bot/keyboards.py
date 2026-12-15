@@ -16,6 +16,7 @@ BTN_BROWSE_AUTHOR = "Browse by Author"
 BTN_SEARCH = "Search Books"
 BTN_MY_BOOKS = "My Books"
 BTN_CONTRIBUTE = "Contribute a Book"
+BTN_BS_RESOURCES = "BS-Team Resources"
 BTN_RULES = "Club Rules"
 BTN_ADMIN = "Admin Panel"
 
@@ -25,10 +26,10 @@ def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
         [KeyboardButton(text=BTN_BROWSE), KeyboardButton(text=BTN_BROWSE_CAT)],
         [KeyboardButton(text=BTN_BROWSE_AUTHOR), KeyboardButton(text=BTN_SEARCH)],
         [KeyboardButton(text=BTN_MY_BOOKS), KeyboardButton(text=BTN_CONTRIBUTE)],
-        [KeyboardButton(text=BTN_RULES)],
+        [KeyboardButton(text=BTN_BS_RESOURCES), KeyboardButton(text=BTN_RULES)],
     ]
     if is_admin:
-        rows[-1].append(KeyboardButton(text=BTN_ADMIN))
+        rows.append([KeyboardButton(text=BTN_ADMIN)])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
@@ -617,3 +618,122 @@ def admin_members_kb(
         rows.append(nav)
     rows.append([InlineKeyboardButton(text="Admin Menu", callback_data="adm:menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+# --- BS-Team Resources Keyboards (emoji-free buttons) ---
+
+
+def bs_sections_kb(
+    sections: list[tuple[str, str]],
+    counts: dict[str, int],
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for sec_key, label in sections:
+        cnt = counts.get(sec_key, 0)
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{label} ({cnt})",
+                callback_data=f"bs:sec:{sec_key}:0",
+            )
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def bs_series_list_kb(
+    series_items: list[tuple[int, str, int]],
+    section: str,
+    page: int,
+    total_pages: int,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for rep_id, series_name, part_cnt in series_items:
+        short = series_name[:38] + ("…" if len(series_name) > 38 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{short} ({part_cnt})",
+                callback_data=f"bs:ser:{rep_id}:0",
+            )
+        ])
+
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="Prev", callback_data=f"bs:sec:{section}:{page - 1}"))
+    if total_pages > 1:
+        nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton(text="Next", callback_data=f"bs:sec:{section}:{page + 1}"))
+    if nav:
+        rows.append(nav)
+
+    rows.append([InlineKeyboardButton(text="Back to BS Resources", callback_data="bs:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def bs_parts_list_kb(
+    parts: list[tuple[int, str, int, list[str]]],
+    section: str,
+    ser_rep_id: int,
+    page: int,
+    total_pages: int,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for rep_id, part_key, _order, _types in parts:
+        short = part_key[:44] + ("…" if len(part_key) > 44 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=short,
+                callback_data=f"bs:p:{rep_id}:{page}:{ser_rep_id}",
+            )
+        ])
+
+    nav: list[InlineKeyboardButton] = []
+    page_prefix = f"bs:ser:{ser_rep_id}" if ser_rep_id else f"bs:sec:{section}"
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="Prev", callback_data=f"{page_prefix}:{page - 1}"))
+    if total_pages > 1:
+        nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton(text="Next", callback_data=f"{page_prefix}:{page + 1}"))
+    if nav:
+        rows.append(nav)
+
+    back_cb = f"bs:sec:{section}:0" if ser_rep_id else "bs:home"
+    back_lbl = "Back to Topics" if ser_rep_id else "Back to BS Resources"
+    rows.append([InlineKeyboardButton(text=back_lbl, callback_data=back_cb)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def bs_part_types_kb(
+    items: list,
+    type_labels: dict[str, str],
+    section: str,
+    ser_rep_id: int,
+    page: int,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for res in items:
+        label = type_labels.get(res.item_type, res.item_type.title())
+        rows.append([
+            InlineKeyboardButton(
+                text=label,
+                callback_data=f"bs:item:{res.id}:{page}:{ser_rep_id}",
+            )
+        ])
+    back_cb = f"bs:ser:{ser_rep_id}:{page}" if ser_rep_id else f"bs:sec:{section}:{page}"
+    rows.append([InlineKeyboardButton(text="Back to Parts", callback_data=back_cb)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def bs_resource_detail_kb(
+    back_cb: str,
+    home_cb: str = "bs:home",
+    back_label: str = "Back",
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=back_label, callback_data=back_cb),
+                InlineKeyboardButton(text="BS Resources", callback_data=home_cb),
+            ]
+        ]
+    )

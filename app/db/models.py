@@ -257,3 +257,23 @@ class BotFSMState(Base):
         default=utcnow,
         onupdate=utcnow,
     )
+
+
+class BSResource(Base):
+    __tablename__ = "bs_resources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    resource_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    section: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    series: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    part_key: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    part_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    item_type: Mapped[str] = mapped_column(String(40), nullable=False, default="summary")
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    external_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    source_date: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=utcnow
+    )
