@@ -67,7 +67,7 @@ async def show_my_books(
     else:
         await message.answer(
             "📖 <b>Your Current Book:</b> None\n"
-            "You have no active borrows or pending requests. Use <b>📚 Browse Books</b> to pick a book!",
+            "You have no active borrows or pending requests. Use <b>Browse Books</b> to pick a book!",
             parse_mode="HTML",
         )
 

@@ -17,12 +17,12 @@ from app.db.models import (
 )
 
 CATEGORY_BUCKETS: list[tuple[str, str, tuple[str, ...]]] = [
-    ("biblical", "📖 Biblical & Doctrine", ("biblical", "christology", "apologetics", "theology", "doctrine")),
-    ("christian", "🙏 Christian Growth & Worship", ("christian growth", "discipleship", "christian living", "christian reflection", "worship", "prayer")),
-    ("leadership", "🧭 Leadership & Growth", ("leadership", "personal development", "personal growth", "strategy", "authority")),
-    ("psychology", "🧠 Psychology & Philosophy", ("psychology", "philosophy")),
-    ("history", "🏛 History & Social", ("history", "social commentary")),
-    ("literature", "✍️ Literature & Poetry", ("literature", "fiction", "poetry", "drama")),
+    ("biblical", "Biblical & Doctrine", ("biblical", "christology", "apologetics", "theology", "doctrine")),
+    ("christian", "Christian Growth & Worship", ("christian growth", "discipleship", "christian living", "christian reflection", "worship", "prayer")),
+    ("leadership", "Leadership & Growth", ("leadership", "personal development", "personal growth", "strategy", "authority")),
+    ("psychology", "Psychology & Philosophy", ("psychology", "philosophy")),
+    ("history", "History & Social", ("history", "social commentary")),
+    ("literature", "Literature & Poetry", ("literature", "fiction", "poetry", "drama")),
 ]
 CATEGORY_MAP: dict[str, tuple[str, tuple[str, ...]]] = {
     key: (label, kws) for key, label, kws in CATEGORY_BUCKETS
@@ -33,7 +33,7 @@ def get_category_label(cat_key: str) -> str:
     if cat_key == "all":
         return "All Categories"
     if cat_key == "other":
-        return "📦 Other"
+        return "Other"
     entry = CATEGORY_MAP.get(cat_key)
     return entry[0] if entry else cat_key
 
@@ -178,7 +178,7 @@ async def get_category_counts(session: AsyncSession) -> list[tuple[str, str, int
 
     output = [(key, label, counts[key]) for key, label, _ in CATEGORY_BUCKETS if counts[key] > 0]
     if counts["other"] > 0:
-        output.append(("other", "📦 Other", counts["other"]))
+        output.append(("other", "Other", counts["other"]))
     return output
 
 

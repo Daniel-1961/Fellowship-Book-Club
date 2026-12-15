@@ -102,7 +102,7 @@ async def process_phone(
     digits = "".join(ch for ch in phone if ch.isdigit())
     if len(digits) < 7 or len(phone) > 40:
         await message.answer(
-            "Please tap <b>📱 Share My Phone Number</b> or type a valid phone number:",
+            "Please tap <b>Share My Phone Number</b> or type a valid phone number:",
             parse_mode="HTML",
             reply_markup=phone_request_kb(),
         )

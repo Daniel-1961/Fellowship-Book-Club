@@ -406,7 +406,7 @@ async def cb_mark_returned(callback: CallbackQuery, session: AsyncSession) -> No
                 text=(
                     f"🔔 <b>Waitlist Alert: Book Now Available!</b>\n\n"
                     f"📘 <b>[{h(ln.book.book_code)}]</b> {h(ln.book.title_original)}\n\n"
-                    "Open <b>📚 Browse Books</b> or search for this Book ID to request it."
+                    "Open <b>Browse Books</b> or search for this Book ID to request it."
                 ),
                 parse_mode="HTML",
             )
@@ -435,7 +435,7 @@ async def cb_send_single_reminder(
                 f"⏰ <b>Friendly Reminder from Book Club Admin</b>\n\n"
                 f"Book: <b>[{h(ln.book.book_code)}]</b> {h(ln.book.title_original)}\n"
                 f"Due Date: <b>{due_str}</b>\n\n"
-                "Please let us know when you're ready to return it or renew in <b>📖 My Books</b>."
+                "Please let us know when you're ready to return it or renew in <b>My Books</b>."
             ),
             parse_mode="HTML",
         )
