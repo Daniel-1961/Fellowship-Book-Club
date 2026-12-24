@@ -47,17 +47,17 @@ def language_picker_kb(counts: dict[str, int]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(
-                text=f"🌐 All Books ({counts.get('All', 0)})",
+                text="🌐 All Books",
                 callback_data="cat:list:All:0:all:0",
             )
         ],
         [
             InlineKeyboardButton(
-                text=f"🇪🇹 Amharic ({counts.get('Amharic', 0)})",
+                text="🇪🇹 Amharic",
                 callback_data="cat:list:Amharic:0:all:0",
             ),
             InlineKeyboardButton(
-                text=f"🇬🇧 English ({counts.get('English', 0)})",
+                text="🇬🇧 English",
                 callback_data="cat:list:English:0:all:0",
             ),
         ],
@@ -65,7 +65,7 @@ def language_picker_kb(counts: dict[str, int]) -> InlineKeyboardMarkup:
     if counts.get("Bilingual", 0) > 0:
         rows.append([
             InlineKeyboardButton(
-                text=f"🔀 Bilingual ({counts.get('Bilingual', 0)})",
+                text="🔀 Bilingual",
                 callback_data="cat:list:Bilingual:0:all:0",
             )
         ])
@@ -151,10 +151,10 @@ def category_picker_kb(
             )
         ]
     ]
-    for cat_key, label, count in categories:
+    for cat_key, label, _count in categories:
         rows.append([
             InlineKeyboardButton(
-                text=f"{label} ({count})",
+                text=label,
                 callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:{cat_key}:0",
             )
         ])
@@ -166,13 +166,13 @@ def author_language_picker_kb(counts: dict[str, int]) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=f"🇪🇹 Amharic ({counts.get('Amharic', 0)} authors)",
+                    text="🇪🇹 Amharic",
                     callback_data="auth:list:Amharic:0",
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=f"🇬🇧 English ({counts.get('English', 0)} authors)",
+                    text="🇬🇧 English",
                     callback_data="auth:list:English:0",
                 ),
             ],
@@ -187,12 +187,11 @@ def author_list_kb(
     total_pages: int,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for author_key, name, count in authors:
+    for author_key, name, _count in authors:
         short_name = name[:42] + ("…" if len(name) > 42 else "")
-        label = f"{short_name} ({count})" if count > 1 else short_name
         rows.append([
             InlineKeyboardButton(
-                text=label,
+                text=short_name,
                 callback_data=f"auth:sel:{lang}:{author_key}:0",
             )
         ])
@@ -625,17 +624,11 @@ def admin_members_kb(
 
 def bs_sections_kb(
     sections: list[tuple[str, str]],
-    counts: dict[str, int],
 ) -> InlineKeyboardMarkup:
-    rows: list[list[InlineKeyboardButton]] = []
-    for sec_key, label in sections:
-        cnt = counts.get(sec_key, 0)
-        rows.append([
-            InlineKeyboardButton(
-                text=f"{label} ({cnt})",
-                callback_data=f"bs:sec:{sec_key}:0",
-            )
-        ])
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text=label, callback_data=f"bs:sec:{sec_key}:0")]
+        for sec_key, label in sections
+    ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -646,11 +639,11 @@ def bs_series_list_kb(
     total_pages: int,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for rep_id, series_name, part_cnt in series_items:
-        short = series_name[:38] + ("…" if len(series_name) > 38 else "")
+    for rep_id, series_name, _part_cnt in series_items:
+        short = series_name[:44] + ("…" if len(series_name) > 44 else "")
         rows.append([
             InlineKeyboardButton(
-                text=f"{short} ({part_cnt})",
+                text=short,
                 callback_data=f"bs:ser:{rep_id}:0",
             )
         ])

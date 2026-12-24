@@ -63,33 +63,43 @@ async def seed_bs_resources(
         return 0
 
     raw_items = json.loads(json_path.read_text(encoding="utf-8"))
-    existing_codes = set(
-        (await session.scalars(select(BSResource.resource_code))).all()
-    )
+    existing_by_code = {
+        res.resource_code: res
+        for res in (await session.scalars(select(BSResource))).all()
+    }
 
     inserted = 0
+    updated = False
     for row in raw_items:
         code = (row.get("resource_code") or "").strip()
-        if not code or code in existing_codes:
+        if not code:
             continue
-        session.add(
-            BSResource(
-                resource_code=code,
-                section=(row.get("section") or "").strip(),
-                series=(row.get("series") or "").strip(),
-                part_key=(row.get("part_key") or "").strip(),
-                part_order=int(row.get("part_order") or 0),
-                item_type=(row.get("item_type") or "summary").strip(),
-                title=(row.get("title") or "").strip(),
-                content_text=row.get("content_text") or "",
-                external_url=(row.get("external_url") or "").strip(),
-                source_date=(row.get("source_date") or "").strip(),
-                is_active=True,
-            )
+        part_key = (row.get("part_key") or "").strip()
+        title = (row.get("title") or "").strip()
+        existing = existing_by_code.get(code)
+        if existing is not None:
+            if existing.part_key != part_key or existing.title != title:
+                existing.part_key = part_key
+                existing.title = title
+                updated = True
+            continue
+        res = BSResource(
+            resource_code=code,
+            section=(row.get("section") or "").strip(),
+            series=(row.get("series") or "").strip(),
+            part_key=part_key,
+            part_order=int(row.get("part_order") or 0),
+            item_type=(row.get("item_type") or "summary").strip(),
+            title=title,
+            content_text=row.get("content_text") or "",
+            external_url=(row.get("external_url") or "").strip(),
+            source_date=(row.get("source_date") or "").strip(),
+            is_active=True,
         )
-        existing_codes.add(code)
+        session.add(res)
+        existing_by_code[code] = res
         inserted += 1
 
-    if inserted:
+    if inserted or updated:
         await session.commit()
     return inserted

@@ -26,7 +26,6 @@ from app.services.bs_resource_service import (
     get_part_items,
     get_resource_by_id,
     get_section_label,
-    get_section_part_counts,
     list_parts,
     list_series_in_section,
 )
@@ -127,8 +126,7 @@ async def btn_bs_resources(
         await message.answer("Please register first with /start.")
         return
 
-    counts = await get_section_part_counts(session)
-    kb = bs_sections_kb(BS_SECTIONS, counts)
+    kb = bs_sections_kb(BS_SECTIONS)
     await message.answer(
         "<b>BS-Team Resources</b>\n\n"
         "Select a resource category below:",
@@ -138,9 +136,8 @@ async def btn_bs_resources(
 
 
 @router.callback_query(F.data == "bs:home")
-async def cb_bs_home(cb: CallbackQuery, session: AsyncSession) -> None:
-    counts = await get_section_part_counts(session)
-    kb = bs_sections_kb(BS_SECTIONS, counts)
+async def cb_bs_home(cb: CallbackQuery) -> None:
+    kb = bs_sections_kb(BS_SECTIONS)
     await asyncio.gather(
         _exec(cb.answer()),
         _exec(
