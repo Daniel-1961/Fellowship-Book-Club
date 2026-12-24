@@ -14,14 +14,9 @@ class SearchState(StatesGroup):
 
 class ContributeState(StatesGroup):
     title_original = State()
-    title_english = State()
     author = State()
-    language = State()
-    category = State()
     ownership_type = State()
-    condition = State()
     cover_photo = State()
-    note = State()
     confirm = State()
 
 
