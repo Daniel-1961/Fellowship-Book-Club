@@ -16,6 +16,7 @@ from app.bot.keyboards import (
     admin_edit_lang_kb,
     admin_loan_action_kb,
     admin_members_kb,
+    admin_back_kb,
     admin_panel_kb,
     admin_retire_confirm_kb,
     contrib_language_kb,
@@ -119,7 +120,7 @@ async def cb_pending_loans(callback: CallbackQuery, session: AsyncSession) -> No
     await callback.answer()
     if not loans:
         if callback.message:
-            await callback.message.answer("✅ No pending borrow requests right now.")
+            await callback.message.answer("✅ No pending borrow requests right now.", reply_markup=admin_back_kb())
         return
     for ln in loans:
         if callback.message:
@@ -138,7 +139,7 @@ async def cb_ready_pickup(callback: CallbackQuery, session: AsyncSession) -> Non
     await callback.answer()
     if not loans:
         if callback.message:
-            await callback.message.answer("📦 No books waiting for physical pickup.")
+            await callback.message.answer("📦 No books waiting for physical pickup.", reply_markup=admin_back_kb())
         return
     for ln in loans:
         if callback.message:
@@ -157,7 +158,7 @@ async def cb_who_has_what(callback: CallbackQuery, session: AsyncSession) -> Non
     await callback.answer()
     if not loans:
         if callback.message:
-            await callback.message.answer("📚 All books are currently in the club library (0 borrowed).")
+            await callback.message.answer("📚 All books are currently in the club library (0 borrowed).", reply_markup=admin_back_kb())
         return
     for ln in loans:
         if callback.message:
@@ -176,7 +177,7 @@ async def cb_open_contribs(callback: CallbackQuery, session: AsyncSession) -> No
     await callback.answer()
     if not contribs:
         if callback.message:
-            await callback.message.answer("🎁 No open book contributions right now.")
+            await callback.message.answer("🎁 No open book contributions right now.", reply_markup=admin_back_kb())
         return
     for c in contribs:
         if callback.message:

@@ -158,6 +158,12 @@ def category_picker_kb(
                 callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:{cat_key}:0",
             )
         ])
+    rows.append([
+        InlineKeyboardButton(
+            text="Back to Books",
+            callback_data=f"cat:list:{lang_filter}:{int(avail_only)}:all:0",
+        )
+    ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -401,6 +407,13 @@ def admin_panel_kb() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="Members & Admins", callback_data="adm:members:0"),
             ],
         ]
+    )
+
+
+def admin_back_kb() -> InlineKeyboardMarkup:
+    """Single 'Admin Menu' button for admin screens that would otherwise be dead ends."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="Admin Menu", callback_data="adm:menu")]]
     )
 
 
