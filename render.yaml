@@ -14,6 +14,8 @@ services:
         sync: false
       - key: ADMIN_IDS
         sync: false
+      - key: BS_GROUP_ID
+        sync: false
       - key: WEBHOOK_SECRET
         generateValue: true
       - key: CRON_SECRET

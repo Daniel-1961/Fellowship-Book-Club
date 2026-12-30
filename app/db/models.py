@@ -277,3 +277,27 @@ class BSResource(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), default=utcnow
     )
+
+
+class BSPendingPost(Base):
+    """A BS-Team group post captured by the bot, waiting for an admin to classify it."""
+
+    __tablename__ = "bs_pending_posts"
+    __table_args__ = (UniqueConstraint("chat_id", "message_id", name="uq_bs_pending_msg"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    message_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sender_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    external_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    source_date: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    # Admin choices (filled step by step; seeded with a keyword guess)
+    section: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    series: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    item_type: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    part_key: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=utcnow
+    )

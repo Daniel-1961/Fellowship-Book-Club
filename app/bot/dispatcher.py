@@ -3,12 +3,20 @@ from __future__ import annotations
 import logging
 from typing import Any, Awaitable, Callable
 
-from aiogram import BaseMiddleware, Dispatcher
+from aiogram import BaseMiddleware, Dispatcher, F
 from aiogram.dispatcher.event.bases import UNHANDLED
 from aiogram.types import TelegramObject, Update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.bot.handlers import admin, bs_resources, catalog, contribute, my_books, start
+from app.bot.handlers import (
+    admin,
+    bs_capture,
+    bs_resources,
+    catalog,
+    contribute,
+    my_books,
+    start,
+)
 from app.bot.keyboards import (
     BTN_ADMIN,
     BTN_BROWSE,
@@ -77,7 +85,12 @@ class CleanupMiddleware(BaseMiddleware):
     ) -> Any:
         result = await handler(event, data)
         message = event.message if isinstance(event, Update) else None
-        if message is None or result is UNHANDLED or not message.text:
+        if (
+            message is None
+            or result is UNHANDLED
+            or not message.text
+            or message.chat.type != "private"
+        ):
             return result
         text = message.text.strip()
         command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
@@ -100,10 +113,16 @@ def create_dispatcher(
     dp.update.outer_middleware(dep_mw)
     dp.update.outer_middleware(CleanupMiddleware())
 
-    dp.include_router(start.router)
-    dp.include_router(admin.router)
-    dp.include_router(bs_resources.router)
-    dp.include_router(contribute.router)
-    dp.include_router(my_books.router)
-    dp.include_router(catalog.router)
+    for router in (
+        start.router,
+        admin.router,
+        bs_resources.router,
+        contribute.router,
+        my_books.router,
+        catalog.router,
+    ):
+        router.message.filter(F.chat.type == "private")
+        router.callback_query.filter(F.message.chat.type == "private")
+        dp.include_router(router)
+    dp.include_router(bs_capture.router)
     return dp

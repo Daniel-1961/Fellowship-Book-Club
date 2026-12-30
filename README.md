@@ -9,6 +9,7 @@ A FastAPI + Webhook Telegram bot (`aiogram` v3 + PostgreSQL) built for managing 
 - **30-Day Lending & 1-Time Renewal:** Loan clock starts when the admin confirms physical handoff (`Mark Picked Up`). Renewable once (+30 days) if no one is on the waitlist.
 - **Multi-Admin Sync:** Multiple admins receive notifications and can approve/decline borrow requests, mark physical pickups/returns, add books, receive contributed books, export `.xlsx`, and promote/demote other admins.
 - **Waitlist Notifications:** Members can tap *Notify Me When Available* on checked-out books and get notified automatically when returned.
+- **BS-Team Resources:** Admins can save selected Telegram group posts to the Romans Study, Hebrews Study, Scripture Engagement, and Blogs sections.
 - **Persistent FSM Forms:** Multi-step forms (like contributing a book) store state in PostgreSQL so Render sleeps/restarts never drop in-progress submissions.
 
 ## Architecture
@@ -16,6 +17,14 @@ A FastAPI + Webhook Telegram bot (`aiogram` v3 + PostgreSQL) built for managing 
 - `app/bot/` — `aiogram` v3 routers, inline keyboards, PostgreSQL-backed FSM storage.
 - `app/services/` — Business rules (1-book limit, 30-day due dates, renewals, reminders, Excel export).
 - `app/db/` — Async SQLAlchemy 2.0 models, session setup, and idempotent CSV seeder.
+
+## Connect the BS-Team Telegram group
+
+1. In `@BotFather`, use `/setprivacy` and disable Group Privacy for this bot. Add it to the BS-Team group as a regular member. If the bot is already in the group, remove and re-add it so Telegram applies the change. [Telegram's privacy mode documentation](https://core.telegram.org/bots/features#privacy-mode)
+2. From a book-club admin account, send `/chatid@YourBotUsername` in the group. Copy the returned ID, including the minus sign, into `BS_GROUP_ID` in Render and redeploy. `BS_GROUP_ID=0` disables capture.
+3. Each reviewing admin should open a private chat with the bot, send `/start`, and complete registration so the bot can send review cards.
+4. Post a text update such as `Romans 8:1–11 summary` from a book-club admin account and check the admin's private chat. The bot also picks up admin posts that contain links or are at least 200 characters long. Any group member can include `#bsresource` in the text or caption to submit an update for review.
+5. Review the post, pick its section and type, and tap **Save** to publish it in **BS-Team Resources**. Use **Ignore** to dismiss it. Saved entries include the post text or caption and its first web link when available. Supergroup review cards link to the original Telegram message.
 
 ## Free Deployment Guide (Render + Neon + GitHub Actions)
 

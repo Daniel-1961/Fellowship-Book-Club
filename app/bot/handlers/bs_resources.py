@@ -79,7 +79,8 @@ async def _deliver_resource(
     raw_chunks = split_text_chunks(res.content_text, max_len=3300)
     footer = ""
     if res.external_url:
-        footer = f'\n\n🔗 <a href="{h(res.external_url)}">Open Full Blog Post</a>'
+        link_label = "Open Full Blog Post" if res.section == "blogs" else "Open source link"
+        footer = f'\n\n🔗 <a href="{h(res.external_url)}">{link_label}</a>'
 
     detail_kb = bs_resource_detail_kb(back_cb=back_cb, back_label=back_label)
 

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
         description="Bearer/header secret protecting /cron/reminders.",
     )
 
+    BS_GROUP_ID: int = Field(
+        default=0,
+        description="Telegram chat id of the BS-Team group to capture posts from (0 = off).",
+    )
+
     ADMIN_IDS: str = Field(
         default="",
         description="Comma-separated Telegram user IDs for bootstrap admins.",

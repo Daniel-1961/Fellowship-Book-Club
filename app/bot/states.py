@@ -33,3 +33,4 @@ class AdminState(StatesGroup):
     edit_book_search = State()
     edit_book_value = State()
     edit_book_photo = State()
+    bs_capture_input = State()
