@@ -23,8 +23,10 @@ A FastAPI + Webhook Telegram bot (`aiogram` v3 + PostgreSQL) built for managing 
 1. In `@BotFather`, use `/setprivacy` and disable Group Privacy for this bot. Add it to the BS-Team group as a regular member. If the bot is already in the group, remove and re-add it so Telegram applies the change. [Telegram's privacy mode documentation](https://core.telegram.org/bots/features#privacy-mode)
 2. From a book-club admin account, send `/chatid@YourBotUsername` in the group. Copy the returned ID, including the minus sign, into `BS_GROUP_ID` in Render and redeploy. `BS_GROUP_ID=0` disables capture.
 3. Each reviewing admin should open a private chat with the bot, send `/start`, and complete registration so the bot can send review cards.
-4. Post a text update such as `Romans 8:1–11 summary` from a book-club admin account and check the admin's private chat. The bot also picks up admin posts that contain links or are at least 200 characters long. Any group member can include `#bsresource` in the text or caption to submit an update for review.
+4. Post `Romans 8:1–11 summary #bsresource` in the group and check a registered admin's private chat. The bot requires `#bsresource` in the post text or caption for everyone, including admins. Telegram still delivers ordinary group messages when Group Privacy is disabled. The bot skips untagged posts before saving them or notifying reviewers.
 5. Review the post, pick its section and type, and tap **Save** to publish it in **BS-Team Resources**. Use **Ignore** to dismiss it. Saved entries include the post text or caption and its first web link when available. Supergroup review cards link to the original Telegram message.
+
+Romans and Hebrews entries share a passage across discussion questions and summaries. A heading such as `የመወያያ ጥያቄዎች ሮም 8:1-4` is suggested as **Romans Study → Romans 8:1-4 → Discussion Questions**. In the review card, use **Choose existing passage** to attach a post to an existing part or **Enter passage** to type a reference.
 
 ## Free Deployment Guide (Render + Neon + GitHub Actions)
 

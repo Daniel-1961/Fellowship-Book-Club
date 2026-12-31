@@ -19,19 +19,19 @@ from app.bot.utils import h, notify_admins
 from app.config import Settings
 from app.db.models import BSPendingPost
 from app.services.bs_capture_service import (
-    RESOURCE_TAG,
     SECTION_SERIES,
     create_pending,
     get_pending,
-    is_candidate,
     list_series_names,
     save_pending,
+    study_passage,
 )
 from app.services.bs_resource_service import (
     BS_SECTIONS,
     get_item_type_label,
     get_resource_by_id,
     get_section_label,
+    list_parts,
 )
 from app.services.user_service import get_user_by_telegram_id
 
@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 router = Router(name="bs_capture")
 
 GROUP_TYPES = {"group", "supergroup"}
+RESOURCE_TAG = "#bsresource"
 ITEM_TYPES_BY_SECTION = {
     "romans": ["questions", "summary"],
     "hebrews": ["questions", "summary"],
@@ -54,7 +55,7 @@ async def _is_admin(session: AsyncSession, settings: Settings, tg_id: int) -> bo
     return bool(user and user.is_active and user.is_admin)
 
 
-# --- Group side: capture candidate posts -----------------------------------
+# --- Group side: capture tagged posts --------------------------------------
 
 
 @router.message(Command("chatid"), F.chat.type.in_(GROUP_TYPES))
@@ -80,13 +81,27 @@ async def capture_group_post(
         return
 
     raw_text = message.text or message.caption or ""
-    text = RESOURCE_TAG.sub("", raw_text).strip()
+    entities = (message.entities if message.text else message.caption_entities) or []
+    tags = [
+        ent
+        for ent in entities
+        if ent.type == "hashtag" and ent.extract_from(raw_text).casefold() == RESOURCE_TAG
+    ]
+    if not tags:
+        return
+
+    # Telegram measures entity offsets in UTF-16 code units, including after emoji.
+    encoded_text = raw_text.encode("utf-16-le")
+    for tag in sorted(tags, key=lambda ent: ent.offset, reverse=True):
+        start = tag.offset * 2
+        end = start + tag.length * 2
+        encoded_text = encoded_text[:start] + encoded_text[end:]
+    text = encoded_text.decode("utf-16-le").strip()
     if not text or text.startswith("/"):
         return
 
-    entities = message.entities if message.text else message.caption_entities
     external_url = ""
-    for ent in entities or []:
+    for ent in entities:
         if ent.type == "text_link":
             url = ent.url or ""
         elif ent.type == "url":
@@ -103,11 +118,6 @@ async def capture_group_post(
                     break
             except ValueError:
                 continue
-    if not RESOURCE_TAG.search(raw_text):
-        if not is_candidate(text, bool(external_url)) or not await _is_admin(
-            session, settings, sender.id
-        ):
-            return
 
     post = await create_pending(
         session,
@@ -133,7 +143,7 @@ def _btn(text: str, data: str) -> InlineKeyboardButton:
 
 
 async def _render(
-    session: AsyncSession, post: BSPendingPost
+    session: AsyncSession, post: BSPendingPost, passage_page: int | None = None
 ) -> tuple[str, InlineKeyboardMarkup]:
     pid = post.id
     preview = post.text[:500] + ("…" if len(post.text) > 500 else "")
@@ -169,7 +179,25 @@ async def _render(
         ]
         rows.append(row)
         rows.append([_btn("Change section", f"bsc:chg:{pid}")])
+    elif passage_page is not None and post.section in SECTION_SERIES:
+        page_size = 8
+        parts, total = await list_parts(
+            session, post.section, post.series, offset=passage_page * page_size, limit=page_size
+        )
+        lines.append(f"<b>{h(get_section_label(post.section))}</b> — choose a passage:")
+        for rep_id, name, _, _ in parts:
+            rows.append([_btn(name, f"bsc:part:{pid}:{rep_id}")])
+        nav = []
+        if passage_page > 0:
+            nav.append(_btn("Prev", f"bsc:parts:{pid}:{passage_page - 1}"))
+        if (passage_page + 1) * page_size < total:
+            nav.append(_btn("Next", f"bsc:parts:{pid}:{passage_page + 1}"))
+        if nav:
+            rows.append(nav)
+        rows.append([_btn("Back to review", f"bsc:review:{pid}")])
     else:
+        study = post.section in SECTION_SERIES
+        part_key = study_passage(post.section, post.part_key) if study else post.part_key
         series_line = (
             f"\n<b>Series:</b> {h(post.series)}"
             if post.section in ("scripture", "blogs")
@@ -178,11 +206,13 @@ async def _render(
         lines.append(
             f"<b>Section:</b> {h(get_section_label(post.section))}{series_line}\n"
             f"<b>Type:</b> {h(get_item_type_label(post.item_type))}\n"
-            f"<b>Part name:</b> {h(post.part_key or '— (set a name)')}"
+            f"<b>Part name:</b> {h(part_key or '—')}"
         )
-        if post.part_key:
+        if part_key:
             rows.append([_btn("Save", f"bsc:ok:{pid}")])
-        rows.append([_btn("Rename part", f"bsc:in:{pid}:part")])
+        if study:
+            rows.append([_btn("Choose existing passage", f"bsc:parts:{pid}:0")])
+        rows.append([_btn("Enter passage" if study else "Rename part", f"bsc:in:{pid}:part")])
         rows.append([_btn("Change type", f"bsc:typ:{pid}")])
         rows.append([_btn("Change section", f"bsc:chg:{pid}")])
 
@@ -208,8 +238,13 @@ async def _load_pending(
     return post
 
 
-async def _refresh(callback: CallbackQuery, session: AsyncSession, post: BSPendingPost) -> None:
-    body, kb = await _render(session, post)
+async def _refresh(
+    callback: CallbackQuery,
+    session: AsyncSession,
+    post: BSPendingPost,
+    passage_page: int | None = None,
+) -> None:
+    body, kb = await _render(session, post, passage_page)
     if callback.message:
         try:
             await callback.message.edit_text(body, parse_mode="HTML", reply_markup=kb)
@@ -239,6 +274,8 @@ async def bs_capture_action(
     if action == "sec" and arg in dict(BS_SECTIONS):
         post.section = arg
         post.series = SECTION_SERIES.get(arg, "")
+        if arg in SECTION_SERIES:
+            post.part_key = study_passage(arg, post.part_key) or study_passage(arg, post.text)
         if arg == "blogs" and not post.item_type:
             post.item_type = "article"
         if post.item_type not in ITEM_TYPES_BY_SECTION.get(arg, []):
@@ -257,6 +294,22 @@ async def bs_capture_action(
         post.item_type = arg
         await session.commit()
         await _refresh(callback, session, post)
+    elif action == "parts" and arg.isdigit() and post.section in SECTION_SERIES:
+        await _refresh(callback, session, post, int(arg))
+    elif action == "review":
+        await _refresh(callback, session, post)
+    elif action == "part" and arg.isdigit() and post.section in SECTION_SERIES:
+        rep = await get_resource_by_id(session, int(arg))
+        if rep is None or rep.section != post.section or rep.series != post.series:
+            await callback.answer("Passage not found.", show_alert=True)
+            return
+        passage = study_passage(post.section, rep.part_key)
+        if not passage:
+            await callback.answer("Enter a passage for this post.", show_alert=True)
+            return
+        post.part_key = passage
+        await session.commit()
+        await _refresh(callback, session, post)
     elif action == "chg":
         post.section = ""
         post.series = ""
@@ -266,7 +319,7 @@ async def bs_capture_action(
     elif action == "in" and arg in ("series", "part"):
         await state.set_state(AdminState.bs_capture_input)
         await state.update_data(bs_pid=pid, bs_field=arg)
-        prompt = "series name" if arg == "series" else "part name (e.g. Romans 8:1-11)"
+        prompt = "series name" if arg == "series" else "passage or part name (e.g. 8:1-4)"
         if callback.message:
             await callback.message.answer(f"Type the {prompt}, or /cancel:")
         await callback.answer()
@@ -277,12 +330,23 @@ async def bs_capture_action(
         if post.section in ("scripture", "blogs") and not post.series:
             await callback.answer("Pick a series first.", show_alert=True)
             return
+        if post.section in SECTION_SERIES:
+            passage = study_passage(post.section, post.part_key)
+            if not passage:
+                await callback.answer("Choose an existing passage or enter a passage first.", show_alert=True)
+                return
+            post.part_key = passage
+            post.series = SECTION_SERIES[post.section]
         res, created = await save_pending(session, post)
         verb = "Saved" if created else "Updated existing"
         if callback.message:
+            section_label = get_section_label(res.section)
+            destination = (
+                section_label if res.series == section_label else f"{section_label} — {res.series}"
+            )
             await callback.message.edit_text(
-                f"✅ {verb}: <b>{h(get_section_label(res.section))}</b> — "
-                f"{h(res.series)} — {h(res.part_key)} ({h(get_item_type_label(res.item_type))})",
+                f"✅ {verb}: <b>{h(destination)}</b> — "
+                f"{h(res.part_key)} ({h(get_item_type_label(res.item_type))})",
                 parse_mode="HTML",
             )
         await callback.answer(f"{verb}!")
@@ -318,6 +382,12 @@ async def bs_capture_input(
         return
     if data.get("bs_field") == "series":
         post.series = value[:120]
+    elif post.section in SECTION_SERIES:
+        passage = study_passage(post.section, value)
+        if not passage:
+            await message.answer("Enter a passage such as 8:1-4, or send /cancel.")
+            return
+        post.part_key = passage
     else:
         post.part_key = value[:160]
     await session.commit()
